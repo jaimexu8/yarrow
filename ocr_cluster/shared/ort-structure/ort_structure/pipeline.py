@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 import os
 import time
-from typing import Dict, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
 
 import cv2
 import numpy as np
@@ -26,13 +26,12 @@ import onnxruntime as ort
 
 from . import constants as C
 
-
 # ---------------------------------------------------------------------------
 # input construction (the ONNX input contract)
 # ---------------------------------------------------------------------------
 
 def detr_inputs(img_hwc: np.ndarray, target: int,
-                orig_w: int, orig_h: int) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+                orig_w: int, orig_h: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Stretch (keep_ratio=False) to target x target, normalize to 0-1, CHW.
 
     im_shape=[target, target]; scale_factor=[target/orig_h, target/orig_w]
@@ -44,7 +43,7 @@ def detr_inputs(img_hwc: np.ndarray, target: int,
     """
     resized = cv2.resize(img_hwc, (target, target), interpolation=cv2.INTER_CUBIC)
     chw = np.ascontiguousarray(
-        (resized.transpose(2, 0, 1).astype(np.float32) / 255.0))
+        resized.transpose(2, 0, 1).astype(np.float32) / 255.0)
     im_shape = np.array([[target, target]], dtype=np.float32)
     scale_factor = np.array(
         [[target / orig_h, target / orig_w]], dtype=np.float32)
@@ -67,7 +66,7 @@ def cls_inputs(crop_hwc: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(r.transpose(2, 0, 1))[None]
 
 
-def det_resize(img_hwc: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+def det_resize(img_hwc: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """DetResizeForTest limit_side_len=736, limit_type=min, 32-round.
 
     Returns (resized float32 HWC, shape vector [orig_h, orig_w, rh/orig_h,
@@ -75,7 +74,7 @@ def det_resize(img_hwc: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     """
     h, w = img_hwc.shape[:2]
     if min(h, w) < C.DET_RESIZE_LIMIT:
-        ratio = float(C.DET_RESIZE_LIMIT) / (h if h < w else w)
+        ratio = float(C.DET_RESIZE_LIMIT) / (min(w, h))
     else:
         ratio = 1.0
     rh, rw = int(h * ratio), int(w * ratio)
@@ -114,7 +113,7 @@ def iou(box1, box2, plus_one: bool = True) -> float:
 
 
 def nms_layout(boxes, iou_same: float = C.LAYOUT_NMS_IOU_SAME,
-               iou_diff: float = C.LAYOUT_NMS_IOU_DIFF) -> List[int]:
+               iou_diff: float = C.LAYOUT_NMS_IOU_DIFF) -> list[int]:
     """PaddleX nms(): boxes [cls, score, x1, y1, x2, y2]; returns kept idx.
 
     Same-class boxes are suppressed at iou_same (0.6), cross-class at
@@ -138,7 +137,7 @@ def nms_layout(boxes, iou_same: float = C.LAYOUT_NMS_IOU_SAME,
     return selected
 
 
-def nms_score(boxes, scores, thr: float = C.CELL_NMS_IOU) -> Tuple[List, List]:
+def nms_score(boxes, scores, thr: float = C.CELL_NMS_IOU) -> tuple[list, list]:
     """PaddleX cells_det_results_nms(): boxes [x1, y1, x2, y2]."""
     if len(boxes) == 0:
         return [], []
@@ -227,8 +226,8 @@ def merge_bboxes(boxes) -> np.ndarray:
 # model runs (each takes sessions, no self)
 # ---------------------------------------------------------------------------
 
-def run_layout(sessions: Dict[str, "ort.InferenceSession"],
-               img_hwc: np.ndarray) -> List[dict]:
+def run_layout(sessions: dict[str, ort.InferenceSession],
+               img_hwc: np.ndarray) -> list[dict]:
     """Layout detection -> list of boxes in original pixel space."""
     orig_h, orig_w = img_hwc.shape[:2]
     image, im_shape, scale_factor = detr_inputs(img_hwc, 800, orig_w, orig_h)
@@ -262,8 +261,8 @@ def run_layout(sessions: Dict[str, "ort.InferenceSession"],
     return out
 
 
-def run_table_cls(session: "ort.InferenceSession",
-                  crop_hwc: np.ndarray) -> Tuple[str, np.ndarray]:
+def run_table_cls(session: ort.InferenceSession,
+                  crop_hwc: np.ndarray) -> tuple[str, np.ndarray]:
     x = cls_inputs(crop_hwc)
     out = session.run(None, {"x": x})
     scores = out[0][0]  # [wired, wireless]
@@ -271,8 +270,8 @@ def run_table_cls(session: "ort.InferenceSession",
     return cls, scores
 
 
-def run_cells(sessions: Dict[str, "ort.InferenceSession"],
-              crop_hwc: np.ndarray, cls: str) -> List[List[float]]:
+def run_cells(sessions: dict[str, ort.InferenceSession],
+              crop_hwc: np.ndarray, cls: str) -> list[list[float]]:
     """Cell det on a table crop -> boxes in crop pixel space."""
     ch, cw = crop_hwc.shape[:2]
     image, im_shape, scale_factor = detr_inputs(crop_hwc, 640, cw, ch)
@@ -301,8 +300,8 @@ def run_cells(sessions: Dict[str, "ort.InferenceSession"],
     return out
 
 
-def run_ocr_det(session: "ort.InferenceSession",
-                img_hwc: np.ndarray) -> Tuple[List[np.ndarray], List[float]]:
+def run_ocr_det(session: ort.InferenceSession,
+                img_hwc: np.ndarray) -> tuple[list[np.ndarray], list[float]]:
     """DB text det -> (dt_polys, dt_scores) in original pixel space.
 
     Polys are np.int16 (4x2) arrays, PaddleX-compatible.
@@ -316,7 +315,7 @@ def run_ocr_det(session: "ort.InferenceSession",
 
 
 def db_postprocess(prob: np.ndarray, dest_w: int, dest_h: int
-                   ) -> Tuple[List[np.ndarray], List[float]]:
+                   ) -> tuple[list[np.ndarray], list[float]]:
     """Port of PaddleX DBPostProcess (quad, fast score)."""
     try:
         import pyclipper
@@ -398,7 +397,7 @@ def db_postprocess(prob: np.ndarray, dest_w: int, dest_h: int
     return boxes, scores
 
 
-def reading_order(boxes) -> List[int]:
+def reading_order(boxes) -> list[int]:
     """Simple xycut: sort by top, then left. Returns index order."""
     if not boxes:
         return []
@@ -411,9 +410,9 @@ def reading_order(boxes) -> List[int]:
 # page-level composition
 # ---------------------------------------------------------------------------
 
-def process_page(sessions: Dict[str, "ort.InferenceSession"],
+def process_page(sessions: dict[str, ort.InferenceSession],
                  img_hwc: np.ndarray,
-                 wall_time: Optional[float] = None) -> Tuple[dict, float]:
+                 wall_time: float | None = None) -> tuple[dict, float]:
     """Run the full pipeline on one page image -> (prunedResult dict, elapsed).
 
     The prunedResult dict is the PaddleX-compatible shape the worker reads via
@@ -542,11 +541,11 @@ def envelope(pruned: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 def load_sessions(model_dir: str,
-                  providers: Optional[Sequence[str]] = None,
-                  provider_options: Optional[Sequence[dict]] = None,
+                  providers: Sequence[str] | None = None,
+                  provider_options: Sequence[dict] | None = None,
                   device_id: int = 0,
                   assert_gpu: bool = False,
-                  mem_cap: Optional[bool] = None) -> Dict[str, "ort.InferenceSession"]:
+                  mem_cap: bool | None = None) -> dict[str, ort.InferenceSession]:
     """Construct the five InferenceSessions. The only place models are read.
 
     ``assert_gpu`` refuses to start if the CUDA EP did not actually run a real
@@ -564,7 +563,7 @@ def load_sessions(model_dir: str,
     # arena across pages; per-run allocation avoids spurious allocation failures.
     so.enable_mem_pattern = False
 
-    sessions: Dict[str, "ort.InferenceSession"] = {}
+    sessions: dict[str, ort.InferenceSession] = {}
     for name in C.MODEL_NAMES:
         if mem_cap:
             cuda_opt = {"device_id": device_id,
@@ -587,7 +586,7 @@ def load_sessions(model_dir: str,
     return sessions
 
 
-def _assert_gpu(sessions: Dict[str, "ort.InferenceSession"]) -> None:
+def _assert_gpu(sessions: dict[str, ort.InferenceSession]) -> None:
     """Refuse to serve if the CUDA EP did not actually run a real inference."""
     for name, sess in sessions.items():
         if "CUDAExecutionProvider" not in sess.get_providers():
@@ -612,32 +611,32 @@ class Pipeline:
     business logic.
     """
 
-    def __init__(self, model_dir: Optional[str] = None,
-                 providers: Optional[Sequence[str]] = None,
-                 provider_options: Optional[Sequence[dict]] = None,
+    def __init__(self, model_dir: str | None = None,
+                 providers: Sequence[str] | None = None,
+                 provider_options: Sequence[dict] | None = None,
                  device_id: int = 0,
                  assert_gpu: bool = False,
-                 mem_cap: Optional[bool] = None):
+                 mem_cap: bool | None = None):
         self.model_dir = model_dir if model_dir is not None else C.MODEL_DIR
         self.sessions = load_sessions(
             self.model_dir, providers, provider_options, device_id,
             assert_gpu, mem_cap)
         self.get_providers = {n: s.get_providers() for n, s in self.sessions.items()}
 
-    def run_layout(self, img_hwc: np.ndarray) -> List[dict]:
+    def run_layout(self, img_hwc: np.ndarray) -> list[dict]:
         return run_layout(self.sessions, img_hwc)
 
-    def run_table_cls(self, crop_hwc: np.ndarray) -> Tuple[str, np.ndarray]:
+    def run_table_cls(self, crop_hwc: np.ndarray) -> tuple[str, np.ndarray]:
         return run_table_cls(self.sessions["table_cls"], crop_hwc)
 
-    def run_cells(self, crop_hwc: np.ndarray, cls: str) -> List[List[float]]:
+    def run_cells(self, crop_hwc: np.ndarray, cls: str) -> list[list[float]]:
         return run_cells(self.sessions, crop_hwc, cls)
 
-    def run_ocr_det(self, img_hwc: np.ndarray) -> Tuple[List[np.ndarray], List[float]]:
+    def run_ocr_det(self, img_hwc: np.ndarray) -> tuple[list[np.ndarray], list[float]]:
         return run_ocr_det(self.sessions["ocrv5_mobile_det"], img_hwc)
 
     def process_page(self, img_hwc: np.ndarray,
-                     wall_time: Optional[float] = None) -> Tuple[dict, float]:
+                     wall_time: float | None = None) -> tuple[dict, float]:
         return process_page(self.sessions, img_hwc, wall_time)
 
     def envelope(self, pruned: dict) -> dict:
