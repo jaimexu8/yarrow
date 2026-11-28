@@ -1,6 +1,7 @@
 """us-14/us-27/us-58: search extracted text and table cells, snippets, only the
 caller's documents."""
 
+import json
 import uuid
 from datetime import UTC, datetime
 
@@ -808,6 +809,106 @@ def _matched(snippet):
     return snippet["text"][snippet["match_start"] : snippet["match_end"]]
 
 
+def _confidence_filter(operator: str = ">", value: float = 0.5) -> str:
+    return json.dumps(
+        {
+            "combinator": "and",
+            "rules": [{"field": "confidence", "operator": operator, "value": value}],
+        }
+    )
+
+
+async def _set_text_confidence(db_session, region_id, confidence):
+    row = (
+        await db_session.execute(
+            select(RegionText).where(RegionText.region_id == region_id)
+        )
+    ).scalar_one()
+    row.confidence = confidence
+
+
+async def _set_cell_confidence(db_session, cell_id, confidence):
+    cell = await db_session.get(TableCell, cell_id)
+    cell.confidence = confidence
+
+
+@pytest.mark.usefixtures("fake_storage", "fake_queue")
+class TestConfidenceSearch:
+    async def test_confidence_predicates_are_source_specific(
+        self, client, auth_headers, db_session
+    ):
+        text_match = await _upload(client, auth_headers, "text-match.pdf")
+        text_region = await _add_text(db_session, text_match, "target phrase")
+        await _set_text_confidence(db_session, text_region, 0.9)
+        text_match_table = await _add_table_part(
+            db_session, text_match, [["Metric"], ["target phrase"]], reading_order=1
+        )
+        await _set_cell_confidence(db_session, text_match_table["cells"][(1, 0)], 0.1)
+
+        cell_match = await _upload(client, auth_headers, "cell-match.pdf")
+        cell_region = await _add_text(db_session, cell_match, "target phrase")
+        await _set_text_confidence(db_session, cell_region, 0.1)
+        cell_match_table = await _add_table_part(
+            db_session, cell_match, [["Metric"], ["target phrase"]], reading_order=1
+        )
+        await _set_cell_confidence(db_session, cell_match_table["cells"][(1, 0)], 0.9)
+
+        results = await _search(
+            client,
+            auth_headers,
+            q="target",
+            confidence_query=_confidence_filter(),
+        )
+
+        assert {hit["id"] for hit in results} == {str(text_match), str(cell_match)}
+        assert {
+            hit["id"]: [snippet["source"] for snippet in hit["snippets"]]
+            for hit in results
+        } == {str(text_match): ["text"], str(cell_match): ["table_cell"]}
+
+    async def test_confidence_browse_uses_scope_and_matches_any_source(
+        self, client, auth_headers, db_session
+    ):
+        text_match = await _upload(client, auth_headers, "text-match.pdf")
+        text_region = await _add_text(db_session, text_match, "text content")
+        await _set_text_confidence(db_session, text_region, 0.9)
+        text_table = await _add_table_part(
+            db_session, text_match, [["Metric"], ["table content"]], reading_order=1
+        )
+        await _set_cell_confidence(db_session, text_table["cells"][(1, 0)], 0.1)
+
+        cell_match = await _upload(client, auth_headers, "cell-match.pdf")
+        cell_region = await _add_text(db_session, cell_match, "text content")
+        await _set_text_confidence(db_session, cell_region, 0.1)
+        cell_table = await _add_table_part(
+            db_session, cell_match, [["Metric"], ["table content"]], reading_order=1
+        )
+        await _set_cell_confidence(db_session, cell_table["cells"][(1, 0)], 0.9)
+
+        low_match = await _upload(client, auth_headers, "low-match.pdf")
+        low_region = await _add_text(db_session, low_match, "text content")
+        await _set_text_confidence(db_session, low_region, 0.1)
+        low_table = await _add_table_part(
+            db_session, low_match, [["Metric"], ["table content"]], reading_order=1
+        )
+        await _set_cell_confidence(db_session, low_table["cells"][(1, 0)], 0.1)
+
+        confidence_query = _confidence_filter()
+        all_sources = await _search(
+            client, auth_headers, confidence_query=confidence_query
+        )
+        text_only = await _search(
+            client, auth_headers, confidence_query=confidence_query, scope="text"
+        )
+        tables_only = await _search(
+            client, auth_headers, confidence_query=confidence_query, scope="tables"
+        )
+
+        assert {hit["id"] for hit in all_sources} == {str(text_match), str(cell_match)}
+        assert [hit["id"] for hit in text_only] == [str(text_match)]
+        assert [hit["id"] for hit in tables_only] == [str(cell_match)]
+
+
 @pytest.mark.usefixtures("fake_storage", "fake_queue")
 class TestTableCellSearch:
     async def test_cell_match_has_global_position_and_column_header(
@@ -915,9 +1016,7 @@ class TestTableCellSearch:
 
         assert body[0]["snippets"][0]["table_cell"]["column_header"] is None
 
-    async def test_phrase_query_inside_a_cell(
-        self, client, auth_headers, db_session
-    ):
+    async def test_phrase_query_inside_a_cell(self, client, auth_headers, db_session):
         document_id = await _upload(client, auth_headers)
         part = await _add_table_part(
             db_session,
@@ -942,9 +1041,7 @@ class TestTableCellSearch:
 
         assert await _search(client, auth_headers, q="revenue quarterly") == []
 
-    async def test_ocr_confusable_inside_a_cell(
-        self, client, auth_headers, db_session
-    ):
+    async def test_ocr_confusable_inside_a_cell(self, client, auth_headers, db_session):
         document_id = await _upload(client, auth_headers)
         await _add_table_part(
             db_session, document_id, [["Year", "Total"], ["2O24", "1,204"]]
@@ -985,9 +1082,7 @@ class TestTableCellSearch:
         assert snippet["source"] == "text"
         assert snippet["table_cell"] is None
 
-    async def test_scope_text_excludes_cells(
-        self, client, auth_headers, db_session
-    ):
+    async def test_scope_text_excludes_cells(self, client, auth_headers, db_session):
         document_id = await _upload(client, auth_headers)
         paragraph = await _add_text(db_session, document_id, "quarterly plan")
         await _add_table_part(
@@ -1046,9 +1141,7 @@ class TestTableCellSearch:
         await _add_table_part(db_session, theirs, [["Metric"], ["quarterly cost"]])
 
         for scope in ("all", "tables"):
-            assert (
-                await _search(client, auth_headers, q="quarterly", scope=scope) == []
-            )
+            assert await _search(client, auth_headers, q="quarterly", scope=scope) == []
         assert len(await _search(client, other, q="quarterly", scope="tables")) == 1
 
     async def test_trashed_document_cells_are_excluded(

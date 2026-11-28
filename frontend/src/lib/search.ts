@@ -33,6 +33,80 @@ export type SearchSort = 'date' | 'name';
 
 export type SearchScope = 'all' | 'text' | 'tables';
 
+export type ConfidenceQueryGroup = {
+  combinator: 'and' | 'or';
+  rules: Array<ConfidenceQueryGroup | ConfidenceQueryRule>;
+  not?: boolean;
+};
+
+export type ConfidenceQueryRule = {
+  field: 'confidence';
+  operator: '=' | '!=' | '<' | '>' | '<=' | '>=';
+  value: number;
+  valueSource: 'value';
+};
+
+const CONFIDENCE_OPERATORS = new Set<ConfidenceQueryRule['operator']>([
+  '=',
+  '!=',
+  '<',
+  '>',
+  '<=',
+  '>=',
+]);
+
+function serializeConfidenceGroup(
+  query: Record<string, unknown>
+): ConfidenceQueryGroup | null {
+  const { combinator, rules: queryRules, not } = query;
+  if (combinator !== 'and' && combinator !== 'or') return null;
+  if (!Array.isArray(queryRules)) return null;
+
+  const rules: Array<ConfidenceQueryGroup | ConfidenceQueryRule> = [];
+  for (const item of queryRules) {
+    if (typeof item !== 'object' || item === null) continue;
+    const rule = item as Record<string, unknown>;
+    if (Array.isArray(rule.rules)) {
+      const nested = serializeConfidenceGroup(rule);
+      if (nested?.rules.length) rules.push(nested);
+      continue;
+    }
+    if (
+      rule.field !== 'confidence' ||
+      typeof rule.operator !== 'string' ||
+      !CONFIDENCE_OPERATORS.has(
+        rule.operator as ConfidenceQueryRule['operator']
+      )
+    ) {
+      continue;
+    }
+    if (rule.value === '' || rule.value === null || rule.value === undefined) {
+      continue;
+    }
+    const value = Number(rule.value);
+    if (!Number.isFinite(value) || value < 0 || value > 1) continue;
+    rules.push({
+      field: 'confidence',
+      operator: rule.operator as ConfidenceQueryRule['operator'],
+      value,
+      valueSource: 'value',
+    });
+  }
+
+  if (!rules.length) return null;
+  return {
+    combinator,
+    rules,
+    ...(not === true ? { not: true } : {}),
+  };
+}
+
+export function serializeConfidenceQuery(query: unknown): string | undefined {
+  if (typeof query !== 'object' || query === null) return undefined;
+  const group = serializeConfidenceGroup(query as Record<string, unknown>);
+  return group ? JSON.stringify(group) : undefined;
+}
+
 export type SearchFilters = {
   /** UTC calendar date, YYYY-MM-DD. Documents uploaded on or after this day. */
   dateFrom?: string;
@@ -40,6 +114,8 @@ export type SearchFilters = {
   dateTo?: string;
   /** MIME type stored on the document, e.g. application/pdf. */
   fileType?: string;
+  /** JSON-encoded confidence rules exported from the advanced query builder. */
+  confidenceQuery?: string;
   /** date = newest first. name = a-z. omitted means date. */
   sort?: SearchSort;
   scope?: SearchScope;
@@ -53,6 +129,8 @@ export async function searchDocuments(
   if (filters?.dateFrom) params.date_from = filters.dateFrom;
   if (filters?.dateTo) params.date_to = filters.dateTo;
   if (filters?.fileType) params.file_type = filters.fileType;
+  if (filters?.confidenceQuery)
+    params.confidence_query = filters.confidenceQuery;
   if (filters?.sort) params.sort = filters.sort;
   if (filters?.scope) params.scope = filters.scope;
   const res = await api.get<SearchHit[]>('/api/v1/search/', { params });

@@ -1,4 +1,43 @@
 @import 'tailwindcss';
+@import 'react-querybuilder/dist/query-builder.css';
 
 @plugin "@tailwindcss/forms";
 @plugin "@tailwindcss/typography";
+
+.confidence-query-builder .ruleGroup {
+  border: 1px solid rgb(203 213 225);
+  border-radius: 0.5rem;
+  background-color: white;
+  padding: 0.75rem;
+}
+
+.confidence-query-builder .rule,
+.confidence-query-builder .ruleGroup-header {
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.confidence-query-builder select,
+.confidence-query-builder input {
+  min-height: 2.5rem;
+  border-color: rgb(203 213 225);
+  border-radius: 0.5rem;
+  background-color: white;
+  padding: 0.5rem 0.75rem;
+  color: rgb(15 23 42);
+  font-size: 0.875rem;
+}
+
+.confidence-query-builder button {
+  min-height: 2.25rem;
+  border: 1px solid rgb(203 213 225);
+  border-radius: 0.5rem;
+  background-color: white;
+  padding: 0.375rem 0.75rem;
+  color: rgb(15 23 42);
+  font-size: 0.875rem;
+}
+
+.confidence-query-builder button:hover {
+  background-color: rgb(248 250 252);
+}

@@ -19,6 +19,7 @@
     "pdfjs-dist": "^6.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "react-querybuilder": "^8.28.0",
     "tailwind-merge": "^3.0.0"
   },
   "devDependencies": {

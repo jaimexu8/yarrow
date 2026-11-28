@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
+import QueryBuilder, { type RuleGroupType } from 'react-querybuilder';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -15,6 +16,7 @@ import {
 } from '@/lib/highlight';
 import {
   searchDocuments,
+  serializeConfidenceQuery,
   viewerHighlightTerm,
   isApproxMatch,
   type SearchHit,
@@ -33,6 +35,25 @@ const SEARCH_SCOPES: { value: SearchScope; label: string }[] = [
   { value: 'all', label: 'Text and tables' },
   { value: 'text', label: 'Text only' },
   { value: 'tables', label: 'Tables only' },
+];
+
+const CONFIDENCE_OPERATORS = [
+  { name: '=', label: 'is' },
+  { name: '!=', label: 'is not' },
+  { name: '<', label: 'is less than' },
+  { name: '<=', label: 'is at most' },
+  { name: '>', label: 'is greater than' },
+  { name: '>=', label: 'is at least' },
+];
+
+const CONFIDENCE_FIELDS = [
+  {
+    name: 'confidence',
+    label: 'Confidence',
+    datatype: 'number',
+    inputType: 'number',
+    operators: CONFIDENCE_OPERATORS,
+  },
 ];
 
 function isSearchScope(value: string): value is SearchScope {
@@ -59,6 +80,10 @@ export default function SearchPage() {
   const [fileType, setFileType] = useState('');
   const [sort, setSort] = useState<'date' | 'name'>('date');
   const [scope, setScope] = useState<SearchScope>('all');
+  const [confidenceQuery, setConfidenceQuery] = useState<RuleGroupType>({
+    combinator: 'and',
+    rules: [],
+  });
   const [results, setResults] = useState<SearchHit[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +101,7 @@ export default function SearchPage() {
           dateFrom: dateFrom || undefined,
           dateTo: dateTo || undefined,
           fileType: fileType || undefined,
+          confidenceQuery: serializeConfidenceQuery(confidenceQuery),
           sort,
           scope,
         })
@@ -181,6 +207,28 @@ export default function SearchPage() {
             ))}
           </Select>
         </div>
+        <fieldset className="space-y-2 border-t border-slate-200 pt-4">
+          <legend className="text-sm font-medium text-slate-800">
+            Confidence filters
+          </legend>
+          <div className="confidence-query-builder">
+            <QueryBuilder
+              controlClassnames={{
+                queryBuilder: 'p-2 bg-gray-50 rounded-lg',
+                combinators: 'min-w-[80px]',
+                fields: 'min-w-[220px]',
+                operators: 'min-w-[140px]',
+                value: 'min-w-[250px] flex-1',
+              }}
+              fields={CONFIDENCE_FIELDS}
+              operators={CONFIDENCE_OPERATORS}
+              query={confidenceQuery}
+              onQueryChange={(nextQuery) =>
+                setConfidenceQuery(nextQuery as RuleGroupType)
+              }
+            />
+          </div>
+        </fieldset>
       </form>
 
       {error && <Alert>{error}</Alert>}
