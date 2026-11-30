@@ -20,7 +20,7 @@ sys.path.insert(
     0,
     os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir),
 )
-from ort_structure.pipeline import Pipeline  # noqa: E402
+from ort_structure.pipeline import Pipeline
 
 GOLDEN_DIR = os.environ.get("ORT_GOLDEN_DIR", "")
 MODELS_DIR = os.environ.get("ORT_MODELS_DIR", "")

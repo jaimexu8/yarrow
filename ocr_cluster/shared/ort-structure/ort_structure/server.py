@@ -32,13 +32,12 @@ import logging
 import os
 import time
 from contextlib import asynccontextmanager
-from typing import Optional
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
 from PIL import Image, UnidentifiedImageError
+from pydantic import BaseModel
 
 from ort_structure.pipeline import Pipeline
 
@@ -55,8 +54,8 @@ def _env(name: str, default: str) -> str:
 
 
 def create_app(
-    pipeline: Optional[Pipeline] = None,
-    api_key: Optional[str] = None,
+    pipeline: Pipeline | None = None,
+    api_key: str | None = None,
     max_inflight: int = 2,
     queue_timeout: float = 120.0,
     request_timeout: float = 280.0,
@@ -86,7 +85,7 @@ def create_app(
                 device_id=int(_env("CUDA_DEVICE_ID", "0")),
                 assert_gpu=_env("ORT_ASSERT_GPU", "1") == "1",
             )
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             state["load_error"] = e
             raise
         return state["pipeline"]
@@ -149,7 +148,7 @@ def create_app(
         # reject 503 + Retry-After.
         try:
             await asyncio.wait_for(sem.acquire(), timeout=queue_timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             raise HTTPException(
                 status_code=503,
                 headers={"Retry-After": "5"},
@@ -165,7 +164,7 @@ def create_app(
             pruned, _elapsed = await asyncio.wait_for(
                 asyncio.to_thread(p.process_page, arr), timeout=request_timeout
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.warning(
                 "layout-parsing %s timed out after %.0fs", request_id or "-", request_timeout
             )

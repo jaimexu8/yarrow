@@ -7,20 +7,18 @@ and the parity-verified numerics), not a mirror of the implementation.
 """
 import numpy as np
 import pytest
-
 from ort_structure import constants as C
 from ort_structure.pipeline import (
     cls_inputs,
+    db_postprocess,
     det_resize,
     detr_inputs,
-    db_postprocess,
     envelope,
     filter_large_image,
     iou,
     is_contained,
     merge_bboxes,
     nms_layout,
-    nms_score,
     process_page,
     reading_order,
     run_cells,
@@ -28,7 +26,6 @@ from ort_structure.pipeline import (
     run_ocr_det,
     run_table_cls,
 )
-
 
 # ---------------------------------------------------------------------------
 # stubs

@@ -26,7 +26,6 @@ import numpy as np
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-
 from ort_structure import constants as C
 from ort_structure.pipeline import (
     det_resize,
@@ -37,7 +36,6 @@ from ort_structure.pipeline import (
     nms_score,
     process_page,
 )
-
 
 PROFILE = settings(
     max_examples=200,

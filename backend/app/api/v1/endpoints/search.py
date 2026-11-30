@@ -1,9 +1,11 @@
+import operator
 from datetime import date, datetime, time, timedelta
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, nulls_last, select
+from pydantic import ValidationError
+from sqlalchemy import and_, func, nulls_last, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from yarrow_db.models import (
     Document,
@@ -18,7 +20,7 @@ from yarrow_db.models import (
 from app.api.v1.endpoints.documents import CONTENT_TYPE_BY_EXTENSION
 from app.core.database import get_db
 from app.core.security import get_current_user
-from app.schemas.search import SearchHit, SearchSnippet, TableCellMatch
+from app.schemas.search import Rule, RuleGroup, SearchHit, SearchSnippet, TableCellMatch
 from app.services.search_query import (
     Term,
     first_match_span,
@@ -35,10 +37,27 @@ _MAX_SNIPPETS = 5
 _MAX_QUERY_LENGTH = 500
 _ALLOWED_FILE_TYPES = frozenset(CONTENT_TYPE_BY_EXTENSION.values())
 
+COMPARISON_OPERATORS = {
+    "=": operator.eq,
+    "!=": operator.ne,
+    "<": operator.lt,
+    ">": operator.gt,
+    "<=": operator.le,
+    ">=": operator.ge,
+}
+
+LOGICAL_OPERATORS = {
+    "and": and_,
+    "or": or_,
+}
+
 
 def _validate_filters(
-    date_from: date | None, date_to: date | None, file_type: str | None
-) -> None:
+    date_from: date | None,
+    date_to: date | None,
+    file_type: str | None,
+    confidence_query: str | None,
+) -> RuleGroup | None:
     if file_type is not None and file_type not in _ALLOWED_FILE_TYPES:
         raise HTTPException(
             status_code=422,
@@ -49,6 +68,32 @@ def _validate_filters(
         raise HTTPException(
             status_code=422, detail="date_from must be on or before date_to"
         )
+
+    if confidence_query is None:
+        return None
+
+    try:
+        return RuleGroup.model_validate_json(confidence_query)
+    except (ValidationError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid confidence query") from exc
+
+
+def _parse_confidence_rule(rule: Rule, confidence_column):
+    return COMPARISON_OPERATORS[rule.operator](confidence_column, rule.value)
+
+
+def _parse_confidence_query(query: Rule | RuleGroup, confidence_column):
+    if isinstance(query, Rule):
+        return _parse_confidence_rule(query, confidence_column)
+
+    if query.combinator not in LOGICAL_OPERATORS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid combinator '{query.combinator}'",
+        )
+    clauses = [_parse_confidence_query(rule, confidence_column) for rule in query.rules]
+    expression = LOGICAL_OPERATORS[query.combinator](*clauses)
+    return ~expression if query.negate else expression
 
 
 def _filter_clauses(
@@ -65,7 +110,32 @@ def _filter_clauses(
         )
     if file_type is not None:
         clauses.append(Document.file_type == file_type)
+
     return clauses
+
+
+def _confidence_exists(query: RuleGroup, scope: Literal["all", "text", "tables"]):
+    matches = []
+    if scope in ("all", "text"):
+        text_match = _parse_confidence_query(query, RegionText.confidence)
+        matches.append(
+            select(RegionText.id)
+            .join(Region, RegionText.region_id == Region.id)
+            .join(Page, Region.page_id == Page.id)
+            .where(Page.document_id == Document.id, text_match)
+            .exists()
+        )
+    if scope in ("all", "tables"):
+        cell_match = _parse_confidence_query(query, TableCell.confidence)
+        matches.append(
+            select(TableCell.id)
+            .join(RegionTable, TableCell.region_table_id == RegionTable.id)
+            .join(Region, RegionTable.region_id == Region.id)
+            .join(Page, Region.page_id == Page.id)
+            .where(Page.document_id == Document.id, cell_match)
+            .exists()
+        )
+    return or_(*matches)
 
 
 def _document_order(sort: Literal["date", "name"]):
@@ -215,7 +285,9 @@ async def _collect_cell_snippets(
                         is_header=is_header,
                         column_header=None
                         if is_header
-                        else _column_header(headers.get(region_table.table_id, []), col),
+                        else _column_header(
+                            headers.get(region_table.table_id, []), col
+                        ),
                     ),
                 ),
             )
@@ -258,12 +330,15 @@ async def search_documents(
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
     file_type: str | None = Query(default=None),
+    confidence_query: str | None = Query(default=None),
     sort: Literal["date", "name"] = Query(default="date"),
     scope: Literal["all", "text", "tables"] = Query(default="all"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    _validate_filters(date_from, date_to, file_type)
+    confidence_rules = _validate_filters(
+        date_from, date_to, file_type, confidence_query
+    )
 
     term = q.strip()
     if len(term) > _MAX_QUERY_LENGTH:
@@ -276,7 +351,7 @@ async def search_documents(
         )
 
     clauses = _filter_clauses(date_from, date_to, file_type)
-    if not term and not clauses:
+    if not term and not clauses and confidence_rules is None:
         return []
 
     if term:
@@ -286,12 +361,24 @@ async def search_documents(
         candidates: dict[UUID, list[tuple[tuple, SearchSnippet]]] = {}
         documents: dict[UUID, Document] = {}
         if scope in ("all", "text"):
+            # Builds the query clause specifically for text regions
+            clauses_text = clauses + (
+                [_parse_confidence_query(confidence_rules, RegionText.confidence)]
+                if confidence_rules is not None
+                else []
+            )
             await _collect_text_snippets(
-                db, current_user, clauses, terms, candidates, documents
+                db, current_user, clauses_text, terms, candidates, documents
             )
         if scope in ("all", "tables"):
+            # Builds the query clause specifically for table cells
+            clauses_tables = clauses + (
+                [_parse_confidence_query(confidence_rules, TableCell.confidence)]
+                if confidence_rules is not None
+                else []
+            )
             await _collect_cell_snippets(
-                db, current_user, clauses, terms, candidates, documents
+                db, current_user, clauses_tables, terms, candidates, documents
             )
         if not candidates:
             return []
@@ -318,6 +405,10 @@ async def search_documents(
                 )
             )
         return hits
+
+    # Builds the query clause depending on the scope for browse mode
+    if confidence_rules is not None:
+        clauses.append(_confidence_exists(confidence_rules, scope))
 
     # Browse mode: no term, so no snippets and just the documents that match
     # the filters.

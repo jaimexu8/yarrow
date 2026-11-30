@@ -20,13 +20,11 @@ import time
 from pathlib import Path
 
 import httpx
-import numpy as np
-import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from ort_structure import server as srv  # noqa: E402
+from ort_structure import server as srv
 
 
 def _b64_png(size, color):

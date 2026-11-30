@@ -1,6 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import api from './api';
-import { searchDocuments, viewerHighlightTerm, isApproxMatch } from './search';
+import {
+  searchDocuments,
+  serializeConfidenceQuery,
+  viewerHighlightTerm,
+  isApproxMatch,
+} from './search';
 
 vi.mock('./api', () => ({ default: { get: vi.fn() } }));
 
@@ -41,6 +46,44 @@ it('sends every filter that is set', async () => {
       sort: 'name',
     },
   });
+});
+
+it('sends the confidence query as JSON', async () => {
+  vi.mocked(api.get).mockResolvedValue({ data: [] });
+  const confidenceQuery = serializeConfidenceQuery({
+    id: 'root-id',
+    combinator: 'and',
+    rules: [
+      {
+        id: 'rule-id',
+        field: 'confidence',
+        operator: '>=',
+        value: '0.75',
+        valueSource: 'value',
+      },
+    ],
+  });
+
+  await searchDocuments('', { confidenceQuery });
+
+  expect(api.get).toHaveBeenCalledWith('/api/v1/search/', {
+    params: {
+      q: '',
+      confidence_query:
+        '{"combinator":"and","rules":[{"field":"confidence","operator":">=","value":0.75,"valueSource":"value"}]}',
+    },
+  });
+});
+
+it('omits empty and incomplete confidence rules', () => {
+  expect(
+    serializeConfidenceQuery({
+      combinator: 'and',
+      rules: [
+        { id: 'incomplete', field: 'confidence', operator: '>', value: '' },
+      ],
+    })
+  ).toBeUndefined();
 });
 
 it('omits sort when it is not set', async () => {

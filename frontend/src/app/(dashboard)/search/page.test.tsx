@@ -270,3 +270,24 @@ it('sends the chosen scope', async () => {
     );
   });
 });
+
+it('exports the confidence builder query when Search is clicked', async () => {
+  vi.mocked(searchDocuments).mockResolvedValue([]);
+  render(<SearchPage />);
+
+  fireEvent.click(screen.getByRole('button', { name: '+ Rule' }));
+  fireEvent.change(screen.getByRole('spinbutton'), {
+    target: { value: '0.75' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+
+  await waitFor(() => {
+    expect(searchDocuments).toHaveBeenCalledWith(
+      '',
+      expect.objectContaining({
+        confidenceQuery:
+          '{"combinator":"and","rules":[{"field":"confidence","operator":"=","value":0.75,"valueSource":"value"}]}',
+      })
+    );
+  });
+});

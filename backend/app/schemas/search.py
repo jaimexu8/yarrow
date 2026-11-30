@@ -1,7 +1,28 @@
+from __future__ import annotations
+
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class Rule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    field: Literal["confidence"]
+
+    operator: Literal["=", "!=", "<", ">", "<=", ">="]
+
+    value: float = Field(ge=0, le=1)
+    valueSource: Literal["value"] = "value"
+
+
+class RuleGroup(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    combinator: Literal["and", "or"]
+    rules: list[Rule | RuleGroup] = Field(min_length=1)
+    negate: bool = Field(default=False, alias="not")
 
 
 class TableCellMatch(BaseModel):
@@ -33,3 +54,6 @@ class SearchHit(BaseModel):
     id: UUID
     filename: str
     snippets: list[SearchSnippet] = Field(default_factory=list)
+
+
+RuleGroup.model_rebuild()
