@@ -347,7 +347,13 @@ class DocumentParser:
         headers = {"Content-Type": "application/json"}
         if structure_only:
             headers["X-Yarrow-Structure-Only"] = "true"
-        if settings.INFERENCE_API_KEY:
+        if settings.MODAL_KEY and settings.MODAL_SECRET:
+            headers["Modal-Key"] = settings.MODAL_KEY
+            headers["Modal-Secret"] = settings.MODAL_SECRET
+            headers["Authorization"] = (
+                f"Bearer {settings.MODAL_KEY}.{settings.MODAL_SECRET}"
+            )
+        elif settings.INFERENCE_API_KEY:
             headers["Authorization"] = f"Bearer {settings.INFERENCE_API_KEY}"
 
         response = requests.post(

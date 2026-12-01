@@ -8,6 +8,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     INFERENCE_SERVICE_URL: str = "http://gateway:8080/layout-parsing"
     INFERENCE_API_KEY: str = ""
+    MODAL_KEY: str = ""
+    MODAL_SECRET: str = ""
     INFERENCE_TIMEOUT_SECONDS: float = 900.0
     INFERENCE_MAX_ATTEMPTS: int = 3
     INFERENCE_RETRY_BACKOFF_SECONDS: float = 2.0
