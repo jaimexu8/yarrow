@@ -1,3 +1,5 @@
+import base64
+import binascii
 import hashlib
 import io
 import logging
@@ -21,10 +23,11 @@ from fastapi import (
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 from yarrow_db.locking import is_lock_timeout, lock_timeout_statement
 from yarrow_db.models import (
     Batch,
@@ -59,9 +62,13 @@ from app.deps import (
 from app.schemas import (
     BatchAcknowledge,
     BatchAcknowledged,
+    BatchDocument,
+    BatchDocuments,
+    BatchList,
     BatchNotifications,
     BatchProgress,
     BatchSealed,
+    BatchSummary,
     BulkDocumentRequest,
     BulkItemResult,
     DocumentDetail,
@@ -736,6 +743,166 @@ async def _owned_batch(db: AsyncSession, batch_id: UUID, owner_id: UUID) -> Batc
     return batch
 
 
+def _status_counts(batch_id: UUID, rows) -> dict[str, int]:
+    """Fold ``(status, count)`` rows into one number per known status."""
+    counts = {state: 0 for state in STATUS_VALUES}
+    for state, count in rows:
+        if state not in counts:
+            # Still in the batch, so still in the total. Reported as queued
+            # for the user, and logged so a bad or new status value is seen.
+            logger.warning(
+                f"Batch {batch_id}: {count} document(s) have status {state!r}"
+            )
+            state = "queued"
+        counts[state] += count
+    return counts
+
+
+_EPOCH = datetime(1970, 1, 1)
+
+
+def _encode_cursor(created_at: datetime | None, batch_id: UUID) -> str:
+    raw = f"{(created_at or _EPOCH).isoformat()}|{batch_id}"
+    return base64.urlsafe_b64encode(raw.encode()).decode()
+
+
+def _decode_cursor(cursor: str) -> tuple[datetime, UUID]:
+    try:
+        raw = base64.urlsafe_b64decode(cursor.encode()).decode()
+        stamp, _, ident = raw.partition("|")
+        when = datetime.fromisoformat(stamp)
+        if when.tzinfo is not None:
+            # Stored times are naive UTC; anything else is not ours.
+            raise ValueError("cursor time has an offset")
+        return when, UUID(ident)
+    except (ValueError, binascii.Error, UnicodeDecodeError):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="That page of upload history is no longer available.",
+        ) from None
+
+
+def _summary_columns(document=Document):
+    """Per-status counts and the newest upload time of a set of documents."""
+    return [
+        func.count(document.id).label("total"),
+        *(
+            func.count(document.id).filter(document.status == state).label(state)
+            for state in STATUS_VALUES
+        ),
+        func.max(document.created_at).label("newest"),
+    ]
+
+
+def _batch_summary(batch: Batch, row) -> BatchSummary:
+    counts = {state: getattr(row, state) for state in STATUS_VALUES}
+    unknown = row.total - sum(counts.values())
+    if unknown:
+        # Still in the batch, so still in the total. Reported as queued for
+        # the user, and logged so a bad or new status value is seen.
+        logger.warning(
+            f"Batch {batch.id}: {unknown} document(s) have an unknown status"
+        )
+        counts["queued"] += unknown
+    return BatchSummary(
+        batch_id=batch.id,
+        total=row.total,
+        created_at=batch.created_at,
+        completed_at=batch.completed_at,
+        # More files can still join an unsealed run, so it is not over yet
+        # even if every file so far is final.
+        sealed=is_sealed(batch, row.newest),
+        **counts,
+    )
+
+
+@router.get("/batches", response_model=BatchList)
+async def list_batches(
+    limit: int = Query(default=20, ge=1, le=100),
+    before: str | None = Query(default=None, max_length=200),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The caller's upload batches, newest first, each with its summary (US-114).
+
+    Only the caller's own batches and documents are ever read. Trashed
+    documents are treated as on the Upload page (US-31): they are left out
+    of the counts, and a batch with no live document left is left out of
+    the history; restoring a file brings it back.
+
+    Pages continue from ``next_cursor`` (pass it back as ``before``), which
+    names the last batch returned. Unlike an offset it stays right when a
+    batch is added or disappears between requests. The page, its counts and
+    ``total`` come from one statement, so they always agree with each other.
+
+    ``completed_at`` is the value last recorded for the batch; this listing
+    does not recompute it. Use the counts and ``sealed`` to tell whether a
+    batch is still running.
+    """
+    owner_id = current_user.id
+    sort_key = func.coalesce(Batch.created_at, _EPOCH)
+
+    # Counted over aliases so it is not tied to the row being listed.
+    any_batch, any_document = aliased(Batch), aliased(Document)
+    in_all = (
+        select(func.count(func.distinct(any_batch.id)))
+        .join(
+            any_document,
+            and_(
+                any_document.batch_id == any_batch.id,
+                any_document.owner_id == owner_id,
+                any_document.deleted_at.is_(None),
+            ),
+        )
+        .where(any_batch.owner_id == owner_id)
+    )
+
+    page = (
+        select(Batch, *_summary_columns(), in_all.scalar_subquery().label("in_all"))
+        # An inner join: a batch needs a live document of the caller's to
+        # be listed at all, so a batch can never come back empty.
+        .join(
+            Document,
+            and_(
+                Document.batch_id == Batch.id,
+                Document.owner_id == owner_id,
+                Document.deleted_at.is_(None),
+            ),
+        )
+        .where(Batch.owner_id == owner_id)
+        .group_by(Batch.id)
+        # The id breaks ties so pages never overlap or skip a batch.
+        .order_by(sort_key.desc(), Batch.id.desc())
+        .limit(limit + 1)
+    )
+    if before is not None:
+        stamp, last_id = _decode_cursor(before)
+        page = page.where(
+            or_(sort_key < stamp, and_(sort_key == stamp, Batch.id < last_id))
+        )
+
+    rows = (await db.execute(page)).all()
+    more = len(rows) > limit
+    rows = rows[:limit]
+    if rows:
+        total = rows[0].in_all
+    elif before is None:
+        # The newest page is empty, so in this same read there is nothing
+        # at all. Counting again could see an upload that landed since and
+        # answer "one batch" next to an empty list.
+        total = 0
+    else:
+        total = (await db.execute(in_all)).scalar_one()
+
+    summaries = [_batch_summary(row[0], row) for row in rows]
+    next_cursor = (
+        _encode_cursor(rows[-1][0].created_at, rows[-1][0].id) if more else None
+    )
+    return BatchList(
+        batches=summaries, total=total, limit=limit, next_cursor=next_cursor
+    )
+
+
 @router.get("/batches/{batch_id}", response_model=BatchProgress)
 async def get_batch_progress(
     batch_id: UUID,
@@ -759,17 +926,8 @@ async def get_batch_progress(
             .group_by(Document.status)
         )
     ).all()
-    counts = {state: 0 for state in STATUS_VALUES}
     newest = max((row[2] for row in rows if row[2] is not None), default=None)
-    for state, count, _newest in rows:
-        if state not in counts:
-            # Still in the batch, so still in the total. Reported as queued
-            # for the user, and logged so a bad or new status value is seen.
-            logger.warning(
-                f"Batch {batch_id}: {count} document(s) have status {state!r}"
-            )
-            state = "queued"
-        counts[state] += count
+    counts = _status_counts(batch_id, [(row[0], row[1]) for row in rows])
     # Detected on read too (US-60), so completed_at is right whoever asks.
     finished = is_finished(counts) and is_sealed(batch, newest)
     await sync_completed_at(db, batch, finished)
@@ -779,6 +937,60 @@ async def get_batch_progress(
         created_at=batch.created_at,
         completed_at=batch.completed_at,
         **counts,
+    )
+
+
+@router.get("/batches/{batch_id}/documents", response_model=BatchDocuments)
+async def list_batch_documents(
+    batch_id: UUID,
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0, le=1_000_000),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """One page of the files of a batch of the caller's, in upload order (US-114).
+
+    Another user's batch, or an unknown id, is a 404 that says nothing about
+    it. Trashed documents are left out, as in the batch's counts (US-31): a
+    link to one would lead nowhere. A batch whose files are all in the trash
+    answers with an empty list.
+
+    ``summary`` covers every file of the batch, not just this page, so the
+    caller can tell whether anything is still running without reading them
+    all.
+    """
+    batch = await _owned_batch(db, batch_id, current_user.id)
+    live = (
+        Document.batch_id == batch.id,
+        # Every file of a batch is its owner's; checked anyway so this can
+        # never list or count a document the caller does not own.
+        Document.owner_id == current_user.id,
+        Document.deleted_at.is_(None),
+    )
+    summary = (await db.execute(select(*_summary_columns()).where(*live))).one()
+    documents = (
+        await db.execute(
+            # Only what the response needs, not whole documents.
+            select(
+                Document.id,
+                Document.filename,
+                Document.status,
+                Document.error_message,
+                Document.created_at,
+            )
+            .where(*live)
+            .order_by(Document.created_at.asc().nulls_last(), Document.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    ).all()
+    return BatchDocuments(
+        batch_id=batch.id,
+        created_at=batch.created_at,
+        documents=[BatchDocument(**row._mapping) for row in documents],
+        summary=_batch_summary(batch, summary),
+        limit=limit,
+        offset=offset,
     )
 
 

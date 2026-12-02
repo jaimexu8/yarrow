@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   AlertTriangle,
+  History,
   LayoutDashboard,
   ListChecks,
   Search,
@@ -34,6 +35,7 @@ const NAV_ITEMS: NavItem[] = [
     alsoActiveOn: ['/documents'],
   },
   { href: '/upload', label: 'Upload', icon: Upload },
+  { href: '/history', label: 'Upload History', icon: History },
   { href: '/jobs', label: 'Jobs', icon: ListChecks },
   { href: '/warnings', label: 'Warnings', icon: AlertTriangle },
   { href: '/search', label: 'Search', icon: Search },

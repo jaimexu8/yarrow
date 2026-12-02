@@ -250,6 +250,102 @@ export async function getBatchProgress(
   return res.data;
 }
 
+/** A batch's counts plus whether it is done receiving files (US-114). */
+export type BatchSummary = BatchProgress & {
+  /**
+   * False while files of the same upload run can still join the batch, so
+   * it may not be over even if every file so far is final.
+   */
+  sealed?: boolean;
+};
+
+/**
+ * Whether a batch can still change: a file is queued or processing, or the
+ * upload run it belongs to has not finished sending files.
+ */
+export function isBatchOpen(summary: BatchSummary): boolean {
+  return isBatchWorking(summary) || summary.sealed === false;
+}
+
+/** One page of the caller's upload history; matches BatchList on the server. */
+export type BatchList = {
+  batches: BatchSummary[];
+  /** How many batches the user has in all, across every page. */
+  total: number;
+  limit: number;
+  /** Pass back as ``before`` for the next older page; null when none is left. */
+  next_cursor: string | null;
+};
+
+export const BATCH_PAGE_SIZE = 20;
+
+/**
+ * The user's previous upload batches, newest first, each with its upload
+ * date and per-status summary (US-114). Batches whose files are all in the
+ * trash are not listed. ``before`` continues from an earlier page's cursor.
+ */
+export async function listBatches({
+  before,
+  limit = BATCH_PAGE_SIZE,
+}: { before?: string; limit?: number } = {}): Promise<BatchList> {
+  const res = await api.get<BatchList>('/api/v1/documents/batches', {
+    params: before === undefined ? { limit } : { limit, before },
+  });
+  return res.data;
+}
+
+/** When a batch was uploaded, in the reader's own locale and time zone. */
+export function formatUploadDate(createdAt: string | null): string {
+  if (!createdAt) return 'Unknown date';
+  return parseApiDate(createdAt).toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+}
+
+export function fileCount(total: number): string {
+  return `${total} ${total === 1 ? 'file' : 'files'}`;
+}
+
+/** One file of an upload batch; matches BatchDocument on the server. */
+export type BatchDocument = {
+  id: string;
+  filename: string;
+  status: DocumentStatus | null;
+  error_message: string | null;
+  created_at: string | null;
+};
+
+/** One page of a batch's files; matches BatchDocuments on the server. */
+export type BatchDocuments = {
+  batch_id: string;
+  created_at: string | null;
+  documents: BatchDocument[];
+  /** Counts for every file of the batch, whichever page this is. */
+  summary: BatchSummary;
+  limit: number;
+  offset: number;
+};
+
+export const BATCH_FILES_PAGE_SIZE = 100;
+
+/**
+ * One page of the files uploaded together in a batch, in upload order
+ * (US-114). Trashed files are left out. Someone else's batch, or an unknown
+ * one, is a 404.
+ */
+export async function getBatchDocuments(
+  batchId: string,
+  offset = 0,
+  limit = BATCH_FILES_PAGE_SIZE
+): Promise<BatchDocuments> {
+  const res = await api.get<BatchDocuments>(
+    `/api/v1/documents/batches/${batchId}/documents`,
+    { params: { limit, offset } }
+  );
+  return res.data;
+}
+
 type UploadResponse = {
   accepted: {
     document_id: string;
