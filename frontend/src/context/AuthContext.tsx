@@ -66,6 +66,35 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       });
   }, []);
 
+  // Another tab signed in or out: this tab's user is no longer who the
+  // stored token belongs to. Forget them at once, so nothing of theirs
+  // stays on screen, then find out who is signed in now.
+  useEffect(() => {
+    function onStorage(event: StorageEvent) {
+      if (event.key !== null && event.key !== 'token') return;
+      const gen = ++generation.current;
+      setUser(null);
+      if (!localStorage.getItem('token')) {
+        setStatus('unauthenticated');
+        return;
+      }
+      setStatus('loading');
+      fetchMe()
+        .then((me) => {
+          if (gen !== generation.current) return;
+          setUser(me);
+          setStatus('authenticated');
+        })
+        .catch(() => {
+          if (gen !== generation.current) return;
+          localStorage.removeItem('token');
+          setStatus('unauthenticated');
+        });
+    }
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   const login = useCallback(async (token: string) => {
     const gen = ++generation.current;
     localStorage.setItem('token', token);

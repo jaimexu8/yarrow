@@ -237,6 +237,63 @@ class BatchProgress(BaseModel):
     completed_at: datetime | None = None
 
 
+class BatchSummary(BatchProgress):
+    """A batch's counts plus whether it has finished receiving files (US-114).
+
+    ``sealed`` is false while files of the same upload run can still join,
+    so a batch whose files so far are all final may still be running.
+    """
+
+    sealed: bool = False
+
+
+class BatchList(BaseModel):
+    """One page of the caller's upload batches, newest first (US-114).
+
+    ``total`` is how many batches the caller has in all. ``next_cursor`` is
+    set when there are older batches; send it back as ``before`` to get them.
+    """
+
+    batches: list[BatchSummary]
+    total: int
+    limit: int
+    next_cursor: str | None = None
+
+
+class BatchDocument(BaseModel):
+    """One file of an upload batch: enough to show its status and link to it."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    filename: str
+    status: str | None = None
+    error_message: str | None = None
+    created_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def _only_user_facing_errors(self):
+        # The worker may store raw exception text here (US-11, NFR-6).
+        self.error_message = public_error_message(
+            self.error_message, self.status, DOCUMENT_FAILED_MESSAGE
+        )
+        return self
+
+
+class BatchDocuments(BaseModel):
+    """One page of a batch's files, in the order they were uploaded (US-114).
+
+    ``summary`` counts every file of the batch, whichever page this is.
+    """
+
+    batch_id: UUID
+    created_at: datetime | None = None
+    documents: list[BatchDocument]
+    summary: BatchSummary
+    limit: int
+    offset: int
+
+
 class BatchSealed(BaseModel):
     """The run has finished sending its files (US-60)."""
 
