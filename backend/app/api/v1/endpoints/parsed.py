@@ -1,8 +1,6 @@
 import io
-import json
 import logging
 import zipfile
-from enum import Enum
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.concurrency import run_in_threadpool
@@ -12,23 +10,16 @@ from yarrow_storage import ObjectNotFoundError, get_storage
 
 from app.core.database import get_db
 from app.deps import DocumentAccess, require_completed, require_read_access
+from app.schemas.export import ExportFormat
 from app.schemas.parsed import DocumentTree
 from app.services.document_tree import load_document_tree
-from app.services.export import content_disposition, display_stem, safe_stem
-from app.services.markdown import (
-    RenderOptions,
-    render_csv,
-    render_markdown,
-    render_plain_text,
+from app.services.export import (
+    content_disposition,
+    display_stem,
+    safe_stem,
+    serialize_export,
 )
-
-
-class ExportFormat(str, Enum):
-    JSON = "json"
-    MARKDOWN = "markdown"
-    TEXT = "text"
-    CSV = "csv"
-
+from app.services.markdown import RenderOptions, render_markdown
 
 # Only these formats can carry references to the image paths in the archive.
 REFERENCE_FORMATS = {ExportFormat.JSON, ExportFormat.MARKDOWN}
@@ -134,7 +125,7 @@ async def export_document(
     )
 
     fallback = f"document-{access.document.id}"
-    extension, media_type, body = _serialize(tree, export_format, include_artifacts)
+    extension, media_type, body = serialize_export(tree, export_format, include_artifacts)
     filename = f"{safe_stem(access.document.filename, fallback)}.{extension}"
     unicode_filename = f"{display_stem(access.document.filename, fallback)}.{extension}"
 
@@ -186,20 +177,3 @@ async def _collect_images(
             region.image_key = paths[key]
     return files
 
-
-def _serialize(
-    tree: DocumentTree, export_format: ExportFormat, include_artifacts: bool
-) -> tuple[str, str, str]:
-    """Return (extension, media type, body) for one export format."""
-    options = RenderOptions(include_artifacts=include_artifacts)
-    if export_format is ExportFormat.JSON:
-        return (
-            "json",
-            "application/json",
-            json.dumps(tree.model_dump(mode="json"), indent=2, ensure_ascii=False),
-        )
-    if export_format is ExportFormat.MARKDOWN:
-        return "md", "text/markdown; charset=utf-8", render_markdown(tree, options)
-    if export_format is ExportFormat.CSV:
-        return "csv", "text/csv; charset=utf-8", render_csv(tree)
-    return "txt", "text/plain; charset=utf-8", render_plain_text(tree, options)

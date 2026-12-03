@@ -40,12 +40,31 @@ def render_plain_text(tree: DocumentTree, options: RenderOptions | None = None) 
     return _Renderer(tree, options or RenderOptions()).plain_text()
 
 
+# What a spreadsheet takes as the start of a formula. A cell holding
+# "=HYPERLINK(...)" or "@SUM(...)" would run when the file is opened.
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+# A signed number is the one harmless thing that starts with + or -, and
+# tables are full of them, so "-12.50" stays a number.
+_SIGNED_NUMBER = re.compile(r"^[+-][$€£¥]?\d+(?:[.,\s]\d+)*%?$")
+
+
+def _csv_literal(value: str) -> str:
+    """The value as a spreadsheet will show it rather than run it.
+
+    The usual mitigation: a leading apostrophe makes the cell text.
+    """
+    if value.startswith(_FORMULA_START) and not _SIGNED_NUMBER.match(value):
+        return "'" + value
+    return value
+
+
 def render_csv(tree: DocumentTree) -> str:
     """One csv file with every logical table, in document order.
 
     Tables are separated by a blank row. A title, when present, is written as
     the first row of that table. Excel on windows reads utf-8 more reliably
-    when the file starts with a bom, so one is prepended.
+    when the file starts with a bom, so one is prepended. A title or cell
+    that a spreadsheet would run as a formula is written as text instead.
     """
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
@@ -58,9 +77,9 @@ def render_csv(tree: DocumentTree) -> str:
             writer.writerow([])
         wrote_any = True
         if table.title:
-            writer.writerow([table.title])
+            writer.writerow([_csv_literal(table.title)])
         for row in grid:
-            writer.writerow(row)
+            writer.writerow([_csv_literal(cell) for cell in row])
     return "\ufeff" + buffer.getvalue()
 
 

@@ -1,5 +1,10 @@
 """CSV table export (US-49). No database."""
 
+import csv
+import io
+
+import pytest
+
 from app.services.markdown import render_csv
 from tests.factories import page, region, simple_table, tree
 
@@ -79,3 +84,70 @@ def test_document_with_no_tables_is_still_a_csv():
     document = tree([page(1, region("paragraph", text="hello"))])
     body = render_csv(document)
     assert body == "\ufeff"
+
+
+def _rows(body: str) -> list[list[str]]:
+    return list(csv.reader(io.StringIO(body.removeprefix("\ufeff"))))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "=1+1",
+        '=HYPERLINK("http://example.test","click")',
+        "+1+cmd|' /C calc'!A0",
+        "-1+cmd|' /C calc'!A0",
+        "@SUM(A1:A9)",
+        "\t=1+1",
+        "\r=1+1",
+        "-A1",
+        "+",
+        "-",
+    ],
+)
+def test_a_cell_a_spreadsheet_would_run_is_written_as_text(value):
+    """CSV injection: the usual mitigation is a leading apostrophe."""
+    table = simple_table([["Item", "Note"], ["Rent", value]])
+    document = tree([page(1, region("table"))], tables=[table])
+
+    rows = _rows(render_csv(document))
+
+    assert rows == [["Item", "Note"], ["Rent", "'" + value]]
+
+
+def test_a_table_title_a_spreadsheet_would_run_is_written_as_text():
+    table = simple_table([["A", "B"]], title="=cmd|' /C calc'!A0")
+    document = tree([page(1, region("table"))], tables=[table])
+
+    rows = _rows(render_csv(document))
+
+    assert rows[0] == ["'=cmd|' /C calc'!A0"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "-12.50",
+        "+3",
+        "-1,200.00",
+        "-$45",
+        "+12%",
+        "-1 200,50",
+        "1200",
+        "Rent = 1200",
+        "a+b",
+        "user@example.com",
+        "",
+        " =1+1",
+        "'=1+1",
+    ],
+)
+def test_ordinary_values_and_signed_numbers_are_left_alone(value):
+    """Only a leading formula character matters, and a plain signed number
+    is not a formula: negative amounts must stay numbers."""
+    table = simple_table([["Item", "Note"], ["Rent", value]])
+    document = tree([page(1, region("table"))], tables=[table])
+
+    rows = _rows(render_csv(document))
+
+    assert rows[1] == ["Rent", value]

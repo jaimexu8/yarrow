@@ -13,6 +13,7 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  FileDown,
   FileText,
   Folder,
   FolderInput,
@@ -38,6 +39,7 @@ import { PasswordInput } from '@/components/ui/PasswordInput';
 import { Select } from '@/components/ui/Select';
 import { Spinner } from '@/components/ui/Spinner';
 import { useAuth } from '@/context/AuthContext';
+import { BulkExportDialog } from './BulkExportDialog';
 import {
   bulkDelete,
   bulkReprocess,
@@ -130,6 +132,7 @@ function inSelectedFolder(
  */
 export function DocumentLibrary() {
   const { documents, error, replace, remove, reload } = useDocuments();
+  const { user } = useAuth();
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<DocumentStatus | ''>('');
   const [tagFilter, setTagFilter] = useState('');
@@ -264,6 +267,16 @@ export function DocumentLibrary() {
     if (selected.size === 0) return;
     setBulk({ action, ids: [...selected] });
     setBulkError(null);
+  }
+
+  // the ids an "Export selected" dialog is open for, or null. ids rather
+  // than rows: the dialog reads each one's row from the library as it is
+  // now, so a refresh shows there instead of being silently lost here.
+  const [exporting, setExporting] = useState<string[] | null>(null);
+
+  function requestExport() {
+    if (selected.size === 0) return;
+    setExporting([...selected]);
   }
 
   function clearSelection() {
@@ -404,6 +417,13 @@ export function DocumentLibrary() {
       (!needle || doc.filename.toLocaleLowerCase().includes(needle))
   );
 
+  // the header checkbox describes the rows on screen, so it is worked out
+  // from which of those are selected, not from how many are selected in all:
+  // one hidden selected row is not "every visible row is selected".
+  const selectedVisible = visible.filter((doc) => selected.has(doc.id)).length;
+  const allVisibleSelected =
+    visible.length > 0 && selectedVisible === visible.length;
+
   const sorted = [...visible].sort((a, b) => {
     let cmp = 0;
     if (sortCol === 'name') {
@@ -440,6 +460,22 @@ export function DocumentLibrary() {
             error={bulkError}
             onConfirm={runBulk}
             onClose={() => setBulk(null)}
+          />
+        )}
+        {exporting && (
+          <BulkExportDialog
+            documentIds={exporting}
+            library={documents ?? []}
+            currentUserId={user?.id ?? null}
+            visibleIds={new Set(visible.map((doc) => doc.id))}
+            onRefresh={reload}
+            onClose={() => setExporting(null)}
+            onStale={() => {
+              // a selected document is gone: load the library again and
+              // start the selection over, so no stale row stays ticked.
+              reload();
+              clearSelection();
+            }}
           />
         )}
         <div className="flex flex-wrap items-center gap-3">
@@ -537,6 +573,7 @@ export function DocumentLibrary() {
               <BulkActionBar
                 count={selected.size}
                 onClear={clearSelection}
+                onExport={requestExport}
                 onDelete={() => requestBulk('delete')}
                 onReprocess={() => requestBulk('reprocess')}
               />
@@ -550,20 +587,21 @@ export function DocumentLibrary() {
                   <th scope="col" className={cn(HEAD, 'w-8')}>
                     <SelectAllButton
                       indeterminate={
-                        selected.size > 0 && selected.size < visible.length
+                        selectedVisible > 0 && selectedVisible < visible.length
                       }
-                      checked={
-                        visible.length > 0 && selected.size === visible.length
-                      }
+                      checked={allVisibleSelected}
                       onToggle={() => {
-                        if (
-                          visible.length > 0 &&
-                          selected.size === visible.length
-                        ) {
-                          clearSelection();
-                        } else {
-                          setSelected(() => new Set(sorted.map((d) => d.id)));
-                        }
+                        // only the rows on screen change. a row selected
+                        // before a filter hid it keeps its selection.
+                        setSelected((prev) => {
+                          const next = new Set(prev);
+                          for (const doc of visible) {
+                            if (allVisibleSelected) next.delete(doc.id);
+                            else next.add(doc.id);
+                          }
+                          return next;
+                        });
+                        if (allVisibleSelected) setAnchor(null);
                       }}
                     />
                   </th>
@@ -985,16 +1023,19 @@ function SelectAllButton({
 
 /**
  * shown in place of the usual header area while at least one row is selected.
- * it replaces the "upload documents" action with bulk delete and reprocess.
+ * it replaces the "upload documents" action with bulk export, reprocess and
+ * delete.
  */
 function BulkActionBar({
   count,
   onClear,
+  onExport,
   onDelete,
   onReprocess,
 }: {
   count: number;
   onClear: () => void;
+  onExport: () => void;
   onDelete: () => void;
   onReprocess: () => void;
 }) {
@@ -1008,6 +1049,10 @@ function BulkActionBar({
         {count} {count === 1 ? 'document' : 'documents'} selected
       </p>
       <div className="ml-auto flex flex-wrap items-center gap-2">
+        <Button variant="secondary" className="w-auto px-3" onClick={onExport}>
+          <FileDown aria-hidden="true" className="size-4" />
+          Export selected
+        </Button>
         <Button
           variant="secondary"
           className="w-auto px-3"

@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1.endpoints import (
     admin,
     auth,
+    bulk_export,
     documents,
     folders,
     health,
@@ -27,6 +28,7 @@ api_router.include_router(tags.document_router, prefix="/documents", tags=["tags
 api_router.include_router(tags.router, prefix="/tags", tags=["tags"])
 api_router.include_router(sharing.router, prefix="/documents", tags=["sharing"])
 api_router.include_router(parsed.router, prefix="/documents", tags=["parsed"])
+api_router.include_router(bulk_export.router, prefix="/documents", tags=["export"])
 api_router.include_router(tables.router, prefix="/documents", tags=["tables"])
 api_router.include_router(regions.router, prefix="/documents", tags=["regions"])
 api_router.include_router(search.router, prefix="/search", tags=["search"])

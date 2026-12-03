@@ -48,6 +48,13 @@ from .document import (
     UploadRejected,
     UploadResponse,
 )
+from .export import (
+    BulkExportBlockedDocument,
+    BulkExportError,
+    BulkExportErrorResponse,
+    BulkExportRequest,
+    ExportFormat,
+)
 from .folder import DocumentFolderUpdate, FolderCreate, FolderOut, FolderRename
 from .integrations import (
     CloudConnectionOut,
@@ -102,6 +109,10 @@ __all__ = [
     "BatchSealed",
     "BatchSummary",
     "BulkDocumentRequest",
+    "BulkExportBlockedDocument",
+    "BulkExportError",
+    "BulkExportErrorResponse",
+    "BulkExportRequest",
     "BulkItemResult",
     "ChunkReceipt",
     "CloudConnectionOut",
@@ -114,6 +125,7 @@ __all__ = [
     "DocumentStats",
     "DocumentTree",
     "DuplicateOf",
+    "ExportFormat",
     "FolderCreate",
     "FolderOut",
     "FolderRename",
