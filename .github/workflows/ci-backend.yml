@@ -9,6 +9,12 @@ on:
       - "backend/**"
       - "worker/**"
       - "packages/**"
+      - "scripts/smoke_check.py"
+      # Read by the NFR-23 tests in backend/tests/unit.
+      - ".github/workflows/smoke-check.yml"
+      - ".github/workflows/release.yml"
+      - "docs/deployment.md"
+      - ".env.example"
       - "docker-compose.yml"
       - "package.json"
       - "package-lock.json"

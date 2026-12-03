@@ -23,6 +23,13 @@ RUN poetry config virtualenvs.create false \
 # Copy application code
 COPY backend/ /app/backend/
 
+# The commit this image was built from, reported by GET /api/v1/health so the
+# release smoke check can verify what is deployed (NFR-23). Pass it with
+# `docker build --build-arg BUILD_COMMIT=$(git rev-parse HEAD)`. Declared
+# after the dependency layers so that a new commit does not invalidate them.
+ARG BUILD_COMMIT=""
+ENV BUILD_COMMIT=${BUILD_COMMIT}
+
 # Applies pending Alembic migrations, then runs the container command.
 # Compose passes `uvicorn ...` as the command; it becomes the entrypoint's args.
 RUN chmod +x /app/backend/entrypoint.sh

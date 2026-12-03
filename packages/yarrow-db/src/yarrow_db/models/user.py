@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, Integer, String
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, Integer, String, false
 from sqlalchemy.dialects.postgresql import UUID
 
 from .base import Base
@@ -17,6 +17,13 @@ class User(Base):
     is_admin = Column(Boolean, default=False)
     is_active = Column(Boolean, default=True)
     is_verified = Column(Boolean, default=False)
+    # NFR-23. True only for the development sample accounts created by
+    # backend/app/db/seed.py. It is permanent: no endpoint clears it, so the
+    # row stays recognizable after its email and password are changed. Login
+    # and token use refuse a marked account outside development.
+    is_sample_account = Column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
     # Email verification (US-1): a short code sent by email, stored hashed,
     # valid until verification_expires_at.
     verification_token = Column(String)

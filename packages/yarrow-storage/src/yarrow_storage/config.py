@@ -1,3 +1,4 @@
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,6 +22,18 @@ class StorageSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
+
+    @field_validator("S3_ENDPOINT", "S3_ACCESS_KEY", "S3_SECRET_KEY", mode="before")
+    @classmethod
+    def _blank_means_unset(cls, value: object) -> object:
+        # An env file or a platform console can only say "unset" as an empty
+        # string (S3_ACCESS_KEY=). boto3 treats an empty key as an explicit
+        # credential, which switches the instance or task role off and makes
+        # every request fail, so blank is normalized to None here, once, for
+        # every reader of these settings (NFR-23).
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 storage_settings = StorageSettings()

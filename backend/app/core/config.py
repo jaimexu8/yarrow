@@ -4,7 +4,19 @@ from yarrow_db.config import DatabaseSettings
 
 
 class Settings(DatabaseSettings):
-    """Backend settings. Postgres fields are inherited from DatabaseSettings."""
+    """Backend settings.
+
+    The Postgres fields and ENVIRONMENT (development, staging or production)
+    are inherited from DatabaseSettings, which the worker shares. Many
+    defaults below are for local development only; app/core/config_checks.py
+    lists the ones a staging or production deployment must replace (NFR-23).
+    """
+
+    # NFR-23. The git commit this build was made from, set by whatever builds
+    # or deploys the image (the Dockerfile's BUILD_COMMIT argument). Reported
+    # by GET /api/v1/health so the release smoke check can confirm that the
+    # deployment it is testing is the commit being released. Not a secret.
+    BUILD_COMMIT: str | None = None
 
     VALKEY_HOST: str = "valkey"
     VALKEY_PORT: str = "6379"

@@ -73,11 +73,14 @@ class S3StorageProvider(StorageProvider):
         self.bucket_name = storage_settings.S3_BUCKET_NAME
         self.s3_client = boto3.client(
             "s3",
-            # `or None` so that S3_ENDPOINT="" from an env file is treated as
-            # unset rather than as an empty endpoint, which boto3 rejects.
+            # `or None` so that an empty value is treated as unset: boto3
+            # rejects an empty endpoint, and an empty key pair counts as
+            # explicit credentials, which disables the instance or task role.
+            # StorageSettings already normalizes blanks; this also covers a
+            # settings object that was modified after loading.
             endpoint_url=storage_settings.S3_ENDPOINT or None,
-            aws_access_key_id=storage_settings.S3_ACCESS_KEY,
-            aws_secret_access_key=storage_settings.S3_SECRET_KEY,
+            aws_access_key_id=storage_settings.S3_ACCESS_KEY or None,
+            aws_secret_access_key=storage_settings.S3_SECRET_KEY or None,
             region_name=storage_settings.S3_REGION,
             config=Config(
                 # MinIO serves buckets as a path segment and rejects the

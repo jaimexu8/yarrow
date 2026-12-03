@@ -16,8 +16,17 @@ logger = logging.getLogger(__name__)
 async def health_check(db: AsyncSession = Depends(get_db)):
     """Public, so it reports only up or down. The underlying errors can name
     hosts, users or credentials, so they go to the server log instead (NFR-6).
+
+    ``environment`` and ``commit`` let the release smoke check confirm what
+    it is talking to: a deployment still in development mode, or one built
+    from another commit, must not pass (NFR-23). Neither is a secret: the
+    mode is one of three public names and the commit is a public git SHA.
     """
-    status = {"status": "healthy"}
+    status = {
+        "status": "healthy",
+        "environment": settings.ENVIRONMENT,
+        "commit": (settings.BUILD_COMMIT or "").strip() or "unknown",
+    }
 
     # Check DB
     try:

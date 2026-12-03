@@ -1,0 +1,54 @@
+name: Release gate
+
+# NFR-23. A release is a commit that passed the smoke check while deployed to
+# staging. This workflow is the gate: "promote" cannot start unless the
+# staging smoke check passed for exactly the commit being released.
+#
+# Run it by hand on the release commit, after that commit is deployed to
+# staging: Actions > Release gate > Run workflow.
+#
+#   staging-smoke   runs scripts/smoke_check.py against the staging
+#                   environment's own address and requires it to report this
+#                   commit (SMOKE_EXPECTED_COMMIT). A deployment of another
+#                   commit, one in development mode, or an unhealthy one
+#                   fails here.
+#   promote         needs staging-smoke. It runs in the "production" GitHub
+#                   environment, so reviewers required on that environment
+#                   must also approve it.
+#
+# This repository has no automated deployment yet. "promote" therefore only
+# records the approved commit; the production deploy step belongs in that
+# job, after the marked line, so that it can never run for a commit that did
+# not pass. After deploying to production, run the Smoke check workflow with
+# target "production" (see docs/deployment.md).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  staging-smoke:
+    name: Staging smoke check for this commit
+    uses: ./.github/workflows/smoke-check.yml
+    with:
+      target: staging
+      expected_commit: ${{ github.sha }}
+    secrets: inherit
+
+  promote:
+    name: Approve release
+    needs: staging-smoke
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Record the commit that passed the gate
+        run: |
+          {
+            echo "## Release approved"
+            echo
+            echo "Commit \`${GITHUB_SHA}\` passed the staging smoke check and may be deployed to production."
+          } >> "$GITHUB_STEP_SUMMARY"
+      # The production deploy step goes here. It runs only after
+      # staging-smoke passed for this commit.

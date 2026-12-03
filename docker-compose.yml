@@ -117,6 +117,14 @@ services:
       - ./backend:/app/backend
       - ./packages:/app/packages
     environment:
+      # development, staging or production. Outside development the service
+      # refuses to start with the default secrets below (docs/deployment.md).
+      # "-" and not ":-" on purpose: only an ABSENT variable means
+      # development. An empty one (ENVIRONMENT=) is passed through and
+      # rejected at startup instead of silently turning the safeguards off.
+      - ENVIRONMENT=${ENVIRONMENT-development}
+      # Commit reported by /api/v1/health for the release smoke check.
+      - BUILD_COMMIT=${BUILD_COMMIT:-}
       - POSTGRES_USER=${POSTGRES_USER:-yarrow}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-yarrow_password}
       - POSTGRES_DB=${POSTGRES_DB:-yarrow}
@@ -233,6 +241,12 @@ services:
       - ./worker:/app/worker
       - ./packages:/app/packages
     environment:
+      # development, staging or production. Outside development the service
+      # refuses to start with the default secrets below (docs/deployment.md).
+      # "-" and not ":-" on purpose: only an ABSENT variable means
+      # development. An empty one (ENVIRONMENT=) is passed through and
+      # rejected at startup instead of silently turning the safeguards off.
+      - ENVIRONMENT=${ENVIRONMENT-development}
       - POSTGRES_USER=${POSTGRES_USER:-yarrow}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-yarrow_password}
       - POSTGRES_DB=${POSTGRES_DB:-yarrow}

@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
 
+from app.core.sample_accounts import is_blocked_sample_password
+
 
 def normalize_email(value: str) -> str:
     """The one canonical form an email is stored and looked up in.
@@ -28,8 +30,24 @@ def _within_bcrypt_limit(value: str) -> str:
     return value
 
 
+def _not_a_documented_default(value: str) -> str:
+    # NFR-23. Outside development, login refuses the sample accounts'
+    # published passwords. Refusing them here too keeps anyone from choosing
+    # a password they could never sign in with.
+    if is_blocked_sample_password(value):
+        raise ValueError(
+            "this password is a published development default; choose another"
+        )
+    return value
+
+
 # The one set of password rules, for sign-up and for choosing a new password.
-NewPassword = Annotated[str, Field(min_length=8), AfterValidator(_within_bcrypt_limit)]
+NewPassword = Annotated[
+    str,
+    Field(min_length=8),
+    AfterValidator(_within_bcrypt_limit),
+    AfterValidator(_not_a_documented_default),
+]
 
 
 class UserCreate(BaseModel):
