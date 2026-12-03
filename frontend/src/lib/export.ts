@@ -98,3 +98,74 @@ export async function exportDocument(
     throw error;
   }
 }
+
+/** The formats an export can be downloaded in, as the Export menu lists them. */
+export const EXPORT_FORMAT_OPTIONS: { format: ExportFormat; label: string }[] =
+  [
+    { format: 'markdown', label: 'Markdown (.md)' },
+    { format: 'text', label: 'Plain text (.txt)' },
+    { format: 'json', label: 'Structured JSON (.json)' },
+    { format: 'csv', label: 'Tables (.csv)' },
+  ];
+
+/** How many documents one ZIP may hold. The server enforces the same limit. */
+export const MAX_BULK_EXPORT_DOCUMENTS = 100;
+
+/** A selected document the server would not export, and why. */
+export type BulkExportBlockedDocument = {
+  document_id: string;
+  filename: string;
+  status: string | null;
+  reason: string;
+};
+
+/**
+ * Download the extracted content of several documents as one ZIP, each in
+ * the given format. All or nothing: the server rejects the request when any
+ * of the documents is unfinished or is not one the user can open.
+ */
+export async function exportDocumentsAsZip(
+  documentIds: string[],
+  format: ExportFormat
+): Promise<void> {
+  try {
+    const res = await api.post<Blob>(
+      '/api/v1/documents/bulk-export',
+      { document_ids: documentIds, format },
+      { responseType: 'blob' }
+    );
+    saveBlob(
+      res.data,
+      filenameFromDisposition(
+        res.headers['content-disposition'],
+        `yarrow-export-${format}.zip`
+      )
+    );
+  } catch (error) {
+    await surfaceJsonError(error);
+    throw error;
+  }
+}
+
+/**
+ * The documents a rejected bulk export named as unfinished. Empty for any
+ * other kind of failure.
+ */
+export function blockedDocumentsFromError(
+  error: unknown
+): BulkExportBlockedDocument[] {
+  if (!isAxiosError(error)) return [];
+  const detail = (error.response?.data as { detail?: unknown } | undefined)
+    ?.detail;
+  if (typeof detail !== 'object' || detail === null) return [];
+  const documents = (detail as { documents?: unknown }).documents;
+  if (!Array.isArray(documents)) return [];
+  return documents.filter(
+    (item): item is BulkExportBlockedDocument =>
+      typeof item === 'object' &&
+      item !== null &&
+      typeof item.document_id === 'string' &&
+      typeof item.filename === 'string' &&
+      typeof item.reason === 'string'
+  );
+}

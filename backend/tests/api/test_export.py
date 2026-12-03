@@ -252,6 +252,33 @@ class TestExport:
         assert "Rent,1200" in body
         assert 'filename="sample.csv"' in response.headers["content-disposition"]
 
+    async def test_csv_writes_formulas_as_text(self, client, auth_headers, db_session):
+        """A cell or title a spreadsheet would run is prefixed with an
+        apostrophe; a plain negative number is left as a number."""
+        document_id = await _upload(client, auth_headers)
+        await _complete(db_session, document_id)
+        await _add_table(
+            db_session,
+            document_id,
+            [["Item", "Amount"], ["=1+1", "-12.50"], ["+cmd|' /C calc'!A0", "@x"]],
+            title="=Costs",
+            page_number=3,
+        )
+
+        response = await client.get(
+            f"{DOCUMENTS}{document_id}/export",
+            headers=auth_headers,
+            params={"format": "csv"},
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.text.splitlines() == [
+            "\ufeff'=Costs",
+            "Item,Amount",
+            "'=1+1,-12.50",
+            "'+cmd|' /C calc'!A0,'@x",
+        ]
+
     async def test_csv_includes_every_table(self, client, auth_headers, db_session):
         document_id = await _upload(client, auth_headers)
         await _complete(db_session, document_id)
