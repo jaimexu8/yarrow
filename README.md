@@ -42,7 +42,7 @@ cd backend
 alembic upgrade head
 ```
 
-Seed database:
+Seed the development sample accounts (development only):
 
 ```bash
 cd backend
@@ -51,10 +51,21 @@ python -m app.db.seed
 
 Alternatively, in Docker: `docker compose exec backend python -m app.db.seed`
 
-## Default Accounts
+## Sample Accounts (development only)
 
 - Admin: `admin@yarrow.local` / `admin123`
 - User: `user@yarrow.local` / `user123`
+
+These exist for local testing and their passwords are public. They work only
+with `ENVIRONMENT=development` (the default): in staging and production the
+seed script refuses to run and login rejects them. Create real accounts with
+`python -m app.db.create_account <email> [--admin]`.
+
+## Deployment
+
+Staging and production set `ENVIRONMENT`, replace every development default,
+and must pass the smoke check before a release. See
+[docs/deployment.md](docs/deployment.md).
 
 ## API Documentation
 

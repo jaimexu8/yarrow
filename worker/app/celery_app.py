@@ -4,6 +4,11 @@ from celery import Celery
 from celery.schedules import crontab
 
 from app.core.config import settings
+from app.core.config_checks import check_worker_config
+
+# NFR-23. In staging and production, refuse to start with missing secrets or
+# development defaults. Runs on import, before the worker connects anywhere.
+check_worker_config()
 
 # Broker and result backend live on their own Valkey databases (1 and 2) so
 # queue traffic never shares a database with the auth data on database 0.

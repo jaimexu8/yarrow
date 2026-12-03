@@ -1,0 +1,186 @@
+name: Smoke check
+
+# NFR-23. The deployment smoke check (scripts/smoke_check.py), run three ways:
+#
+# * On EVERY pull request and push to main, the "build" job starts the
+#   backend from this commit in staging mode, with real (throwaway) secrets,
+#   and runs the check against it. A commit that cannot start, is unhealthy,
+#   or cannot serve a signed-in request fails here, on the pull request.
+#   There is deliberately no `paths` filter: this job is a required status
+#   check, and a required check that is skipped by a path filter stays
+#   "pending" forever and blocks pull requests that do not touch the backend.
+# * By hand (Actions > Smoke check > Run workflow), choosing the target
+#   "staging" or "production". The "deployed" job checks that deployment.
+# * From the Release gate workflow (release.yml), which calls this workflow
+#   for staging and will not go on unless it passes.
+#
+# The deployed job takes no URL from whoever starts it. The address and the
+# test account are stored together in the GitHub environment of the same
+# name (variable SMOKE_BASE_URL, secrets SMOKE_EMAIL and SMOKE_PASSWORD), so
+# one environment's password can only ever be sent to that environment's
+# own https:// address.
+#
+# A failed job is the release blocker: see docs/deployment.md.
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "What to check: a fresh build of this commit, or the deployed staging or production site"
+        type: choice
+        options:
+          - build
+          - staging
+          - production
+        default: build
+      expected_commit:
+        description: "Commit SHA the deployment must be running. Empty means the commit this workflow runs on."
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      target:
+        description: "build, staging or production"
+        type: string
+        required: true
+      expected_commit:
+        description: "Commit SHA the deployment must be running. Empty means the calling workflow's commit."
+        type: string
+        required: false
+        default: ""
+    secrets:
+      SMOKE_EMAIL:
+        required: false
+      SMOKE_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Smoke check (this commit, staging mode)
+    # Pushes and pull requests have no inputs, so target is empty for them.
+    if: ${{ inputs.target == '' || inputs.target == 'build' }}
+    runs-on: ubuntu-latest
+    env:
+      ENVIRONMENT: staging
+      # Throwaway values for a database that exists only for this job. They
+      # are not the development defaults, which staging mode would refuse.
+      POSTGRES_USER: yarrow
+      POSTGRES_PASSWORD: ci-smoke-only-not-a-real-password
+      POSTGRES_DB: yarrow_smoke
+      POSTGRES_HOST: localhost
+      VALKEY_HOST: localhost
+      USE_LOCAL_STORAGE: "true"
+      # Required by the staging checks. Never contacted: the test account is
+      # created directly, so no email is sent.
+      SMTP_HOST: smtp.invalid
+      EMAIL_FROM: "Yarrow <no-reply@example.edu>"
+      NEXT_PUBLIC_APP_URL: https://yarrow.example.edu
+      # This job is the one place the check accepts plain http, and it has
+      # to say so. The deployed job below sets the flag to false, so a
+      # deployment is only ever checked over https.
+      SMOKE_ALLOW_LOOPBACK_HTTP: "true"
+      SMOKE_BASE_URL: http://127.0.0.1:8000
+      # The origin of NEXT_PUBLIC_APP_URL above: the check sends the browser
+      # preflight the deployed frontend would send.
+      SMOKE_FRONTEND_ORIGIN: https://yarrow.example.edu
+      SMOKE_EMAIL: smoke-check@example.edu
+      # The backend reports this commit and the check requires it, so the
+      # same verification the release gate relies on runs on every commit.
+      BUILD_COMMIT: ${{ github.sha }}
+      SMOKE_EXPECTED_COMMIT: ${{ github.sha }}
+      SMOKE_EXPECTED_ENVIRONMENT: staging
+    services:
+      postgres:
+        image: paradedb/paradedb:pg18@sha256:a9cbdcfd8a1c349ab21590fd6d6dcbe7da489878df6502922d032dd64c1a7ae7
+        env:
+          POSTGRES_USER: yarrow
+          POSTGRES_PASSWORD: ci-smoke-only-not-a-real-password
+          POSTGRES_DB: yarrow_smoke
+        ports:
+          - 5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      valkey:
+        image: valkey/valkey:9.2-alpine@sha256:cdcb7b1c7b6f1c9cb9442c71ac6275e78184657448407b2c1fdde7ee8024f4fb
+        ports:
+          - 6379
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: "3.11"
+      - name: Install backend dependencies
+        run: |
+          pip install poetry==2.5.1
+          cd backend
+          poetry config virtualenvs.create false
+          poetry install --no-root
+      - name: Generate one-time secrets and service ports
+        run: |
+          {
+            echo "SECRET_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+            echo "SMOKE_PASSWORD=$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+            echo "POSTGRES_PORT=${{ job.services.postgres.ports[5432] }}"
+            echo "VALKEY_PORT=${{ job.services.valkey.ports[6379] }}"
+          } >> "$GITHUB_ENV"
+      - name: Check configuration and migrate
+        run: |
+          cd backend
+          python -m app.core.config_checks --expect staging
+          alembic upgrade head
+      - name: Create the smoke-check account
+        run: |
+          cd backend
+          YARROW_ACCOUNT_PASSWORD="$SMOKE_PASSWORD" python -m app.db.create_account "$SMOKE_EMAIL"
+      - name: Start the backend
+        run: |
+          cd backend
+          nohup uvicorn app.main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/backend.log" 2>&1 &
+      - name: Run the smoke check
+        run: python scripts/smoke_check.py
+      - name: Show the backend log
+        if: ${{ failure() }}
+        run: cat "$RUNNER_TEMP/backend.log" || true
+
+  deployed:
+    name: Smoke check (deployed ${{ inputs.target }})
+    if: ${{ inputs.target == 'staging' || inputs.target == 'production' }}
+    runs-on: ubuntu-latest
+    # The environment supplies BOTH the address and the credentials. Nothing
+    # typed into "Run workflow" can redirect them.
+    environment: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: "3.11"
+      - name: Run the smoke check
+        env:
+          # Environment variable (not an input). The script refuses anything
+          # but https:// here and does not follow redirects off this origin.
+          SMOKE_BASE_URL: ${{ vars.SMOKE_BASE_URL }}
+          # https is required here without exception: loopback http is
+          # switched on only in the build job.
+          SMOKE_ALLOW_LOOPBACK_HTTP: "false"
+          # Optional environment variable: the frontend's origin. When set,
+          # the check also sends the browser preflight from it.
+          SMOKE_FRONTEND_ORIGIN: ${{ vars.SMOKE_FRONTEND_ORIGIN }}
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+          SMOKE_EXPECTED_ENVIRONMENT: ${{ inputs.target }}
+          # The deployment must be running the commit under release.
+          SMOKE_EXPECTED_COMMIT: ${{ inputs.expected_commit || github.sha }}
+        run: python scripts/smoke_check.py

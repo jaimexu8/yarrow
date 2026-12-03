@@ -14,6 +14,7 @@ from .config import settings
 
 # Assuming we have a get_db dependency in backend/app/core/database.py
 from .database import get_db
+from .sample_accounts import is_blocked_sample_account, sample_accounts_allowed
 from .token_denylist import is_token_revoked
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/v1/auth/login")
@@ -51,7 +52,10 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
     )
     # jti ("JWT ID") is unique per token, so logging out can revoke exactly
     # this one session without touching the user's other devices (US-19).
-    to_encode.update({"exp": expire, "jti": str(uuid4())})
+    # env records which kind of deployment issued the token, so that a
+    # session started in development stops working if the same database and
+    # signing key are later promoted (NFR-23, see get_current_user).
+    to_encode.update({"exp": expire, "jti": str(uuid4()), "env": settings.ENVIRONMENT})
     encoded_jwt = jwt.encode(
         to_encode, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM
     )
@@ -81,6 +85,15 @@ async def get_current_user(
         raise credentials_exception
     user_id: str = payload.get("sub")
     if user_id is None:
+        raise credentials_exception
+
+    # NFR-23. Outside development, only a token issued by this same kind of
+    # deployment is accepted. A token from development mode (same database
+    # and signing key, before promotion) was obtained under development
+    # rules, possibly with a documented default password, so it is refused
+    # and the user signs in again under the deployed rules. Development
+    # accepts any token, as before.
+    if not sample_accounts_allowed() and payload.get("env") != settings.ENVIRONMENT:
         raise credentials_exception
 
     # A token without a jti predates US-19 and could never be revoked, so it
@@ -116,6 +129,12 @@ async def get_current_user(
     # "sv" is the user's session_version when this token was issued. A
     # password reset increments it, which ends every older session (US-67).
     if payload.get("sv") != user.session_version:
+        raise credentials_exception
+
+    # NFR-23. Outside development a sample account is refused whatever token
+    # it presents: the seed's permanent marker identifies it even after its
+    # email and password were changed.
+    if is_blocked_sample_account(user):
         raise credentials_exception
     return user
 

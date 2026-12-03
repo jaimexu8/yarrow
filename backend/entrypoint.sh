@@ -5,6 +5,12 @@
 # concurrent container applying the same migrations at the same time.
 set -e
 
+# NFR-23. In staging and production, stop here with one readable error if a
+# critical setting is missing or still a development default. Checked before
+# the migrations so an unsafe deployment never touches the database, and so
+# the retry loop below does not hide the message. A no-op in development.
+python -m app.core.config_checks
+
 for attempt in $(seq 1 30); do
     if alembic upgrade head; then
         break

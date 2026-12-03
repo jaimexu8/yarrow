@@ -5,7 +5,16 @@ __pycache__
 *.pyc
 .venv
 venv
+# Secrets are supplied to the container at runtime, never baked into an
+# image. Docker anchors a bare pattern at the context root, so ".env" alone
+# would still copy backend/.env and worker/.env with their service
+# directories: "**/" covers every level (NFR-23).
 .env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
 .git
 .github
 .husky

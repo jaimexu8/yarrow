@@ -16,6 +16,11 @@ from app.core.password_reset import (
     reserve_reset_email,
     reset_token_is_live,
 )
+from app.core.sample_accounts import (
+    is_blocked_sample_account,
+    is_blocked_sample_login,
+    is_blocked_sample_password,
+)
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -224,8 +229,16 @@ async def login(
     user = result.scalars().first()
 
     # Same response whether the email is unknown or the password is wrong, so
-    # that login cannot be used to enumerate registered addresses.
-    if user is None or not verify_password(form_data.password, user.hashed_password):
+    # that login cannot be used to enumerate registered addresses. Outside
+    # development the sample accounts and their documented passwords get that
+    # response too, even when such a row exists, and so does a row the seed
+    # marked as a sample account, whatever it has been renamed to (NFR-23).
+    if (
+        user is None
+        or is_blocked_sample_login(email, form_data.password)
+        or is_blocked_sample_account(user)
+        or not verify_password(form_data.password, user.hashed_password)
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
@@ -270,7 +283,11 @@ async def delete_me(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if not verify_password(payload.password, current_user.hashed_password):
+    # A documented default password confirms nothing outside development,
+    # even when it is the account's current password (NFR-23).
+    if is_blocked_sample_password(payload.password) or not verify_password(
+        payload.password, current_user.hashed_password
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"detail": "Incorrect password", "code": "INVALID_PASSWORD"},
@@ -290,7 +307,11 @@ async def update_me(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if not verify_password(payload.current_password, current_user.hashed_password):
+    # As in delete_me: a documented default password is never a valid
+    # confirmation outside development (NFR-23).
+    if is_blocked_sample_password(payload.current_password) or not verify_password(
+        payload.current_password, current_user.hashed_password
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"detail": "Incorrect current password", "code": "INVALID_PASSWORD"},
