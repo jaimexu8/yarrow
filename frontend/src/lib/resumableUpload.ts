@@ -236,6 +236,8 @@ type Options = {
    */
   allowDuplicate?: boolean;
   password?: string;
+  /** the folder the new document goes in (us-113); unfiled when left out. */
+  folderId?: string;
 };
 
 /**
@@ -455,6 +457,7 @@ export async function uploadResumable(
         ...(options.batchId && { batch_id: options.batchId }),
         ...(options.allowDuplicate && { allow_duplicate: true }),
         ...(options.password !== undefined && { password: options.password }),
+        ...(options.folderId && { folder_id: options.folderId }),
       }
     );
     forgetSession(file);

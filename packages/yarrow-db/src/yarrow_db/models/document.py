@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, Integer, String
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, String, false
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -52,6 +52,10 @@ class Document(Base):
     # When set, the document is in trash. Cleared on restore. Rows and
     # files stay until permanent purge after 7 days.
     deleted_at = Column(DateTime)
+    # the owner marked this as important (us-109). false until they star it.
+    starred = Column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
 
     owner = relationship("User")
     folder = relationship("Folder", back_populates="documents")

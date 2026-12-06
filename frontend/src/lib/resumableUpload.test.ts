@@ -263,6 +263,21 @@ describe('uploadResumable', () => {
     ]);
   });
 
+  it('finalizes into the chosen folder (US-113)', async () => {
+    const file = bigFile();
+    rememberSession(file, 'session-1');
+    vi.mocked(api.get).mockResolvedValueOnce({
+      data: session({ received_chunks: [0, 1, 2], received_bytes: SIZE }),
+    });
+    vi.mocked(api.post).mockResolvedValueOnce(finalized);
+
+    await uploadResumable(file, { folderId: 'folder-1' });
+
+    expect(finalizeBodies()).toEqual([
+      { sha256: sha(CONTENT), folder_id: 'folder-1' },
+    ]);
+  });
+
   it('a finished session is not reported for a different file', async () => {
     const file = lookalikeFile();
     rememberSession(file, 'session-1');

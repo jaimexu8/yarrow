@@ -49,6 +49,31 @@ export async function deleteAdminAccount(accountId: string): Promise<void> {
   await api.delete(`/api/v1/admin/accounts/${accountId}`);
 }
 
+export type AdminAction = {
+  id: string;
+  admin_id: string | null;
+  admin_email: string;
+  admin_name: string | null;
+  action: 'disable' | 'enable' | 'promote' | 'demote' | 'delete' | string;
+  target_account_id: string | null;
+  target_email: string;
+  target_name: string | null;
+  created_at: string;
+};
+
+export const ADMIN_ACTION_LABELS: Record<string, string> = {
+  disable: 'Disabled',
+  enable: 'Enabled',
+  promote: 'Promoted',
+  demote: 'Demoted',
+  delete: 'Deleted',
+};
+
+export async function listAdminActions(): Promise<AdminAction[]> {
+  const res = await api.get<AdminAction[]>('/api/v1/admin/actions');
+  return res.data;
+}
+
 export type AdminJob = {
   id: string;
   document_id: string;

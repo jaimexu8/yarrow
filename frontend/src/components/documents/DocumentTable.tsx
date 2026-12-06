@@ -24,6 +24,7 @@ import {
   RotateCw,
   Search,
   SearchX,
+  Star,
   Tag as TagIcon,
   Trash,
   X,
@@ -47,6 +48,7 @@ import {
   isInterrupted,
   moveDocumentToFolder,
   parseApiDate,
+  setDocumentStarred,
   STATUS_LABELS,
   type DocumentStatus,
   type DocumentSummary,
@@ -136,6 +138,7 @@ export function DocumentLibrary() {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<DocumentStatus | ''>('');
   const [tagFilter, setTagFilter] = useState('');
+  const [starredOnly, setStarredOnly] = useState(false);
   const [sortCol, setSortCol] = useState<SortColumn>('date');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
   const [announcement, setAnnouncement] = useState('');
@@ -414,6 +417,7 @@ export function DocumentLibrary() {
     (doc) =>
       (statusFilter === '' || doc.status === statusFilter) &&
       (activeTag === '' || documentHasTag(doc, activeTag)) &&
+      (!starredOnly || !!doc.starred) &&
       (!needle || doc.filename.toLocaleLowerCase().includes(needle))
   );
 
@@ -531,10 +535,26 @@ export function DocumentLibrary() {
               ))}
             </Select>
           </div>
+          <div className="w-44 shrink-0">
+            <Select
+              id="starred-filter"
+              label="Starred"
+              hideLabel
+              value={starredOnly ? 'starred' : ''}
+              onChange={(event) =>
+                setStarredOnly(event.target.value === 'starred')
+              }
+            >
+              <option value="">All documents</option>
+              <option value="starred">Starred</option>
+            </Select>
+          </div>
           <p aria-live="polite" className="text-sm text-slate-500">
-            {needle || statusFilter !== '' || activeTag !== ''
+            {needle || statusFilter !== '' || activeTag !== '' || starredOnly
               ? `${visible.length} of ${inFolder.length} documents`
-              : `${inFolder.length} ${inFolder.length === 1 ? 'document' : 'documents'}`}
+              : `${inFolder.length} ${
+                  inFolder.length === 1 ? 'document' : 'documents'
+                }`}
           </p>
         </div>
 
@@ -561,10 +581,12 @@ export function DocumentLibrary() {
                 ? (tagChoices.find((tag) => tag.id === activeTag)?.name ?? null)
                 : null
             }
+            starredOnly={starredOnly}
             onClear={() => {
               setQuery('');
               setStatusFilter('');
               setTagFilter('');
+              setStarredOnly(false);
             }}
           />
         ) : (
@@ -729,6 +751,8 @@ function DocumentTableRow({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [addingTag, setAddingTag] = useState(false);
   const [tagError, setTagError] = useState<string | null>(null);
+  const [starError, setStarError] = useState<string | null>(null);
+  const [starring, setStarring] = useState(false);
   const [moving, setMoving] = useState(false);
   const [settingPassword, setSettingPassword] = useState(false);
   const { user } = useAuth();
@@ -852,6 +876,43 @@ function DocumentTableRow({
           <RenameForm doc={doc} onSaved={onChanged} onDone={stopEditing} />
         ) : (
           <div className="flex min-w-0 items-center gap-3">
+            {doc.owner_id != null && doc.owner_id !== user?.id ? null : (
+              <button
+                type="button"
+                aria-pressed={!!doc.starred}
+                aria-label={
+                  doc.starred
+                    ? `Unstar ${doc.filename}`
+                    : `Star ${doc.filename}`
+                }
+                disabled={starring}
+                onClick={async () => {
+                  setStarring(true);
+                  setStarError(null);
+                  try {
+                    onChanged(await setDocumentStarred(doc.id, !doc.starred));
+                  } catch (err) {
+                    setStarError(toApiError(err).message);
+                  } finally {
+                    setStarring(false);
+                  }
+                }}
+                className={cn(
+                  'shrink-0 rounded p-0.5 text-slate-400 hover:text-amber-500',
+                  'focus-visible:outline focus-visible:outline-2',
+                  'focus-visible:outline-offset-2 focus-visible:outline-slate-900',
+                  'disabled:opacity-50'
+                )}
+              >
+                <Star
+                  aria-hidden="true"
+                  className={cn(
+                    'size-4',
+                    doc.starred && 'fill-amber-400 text-amber-500'
+                  )}
+                />
+              </button>
+            )}
             <FileText
               aria-hidden="true"
               className="hidden size-5 shrink-0 text-slate-400 sm:block"
@@ -895,11 +956,11 @@ function DocumentTableRow({
         ) : (
           <FailureNote doc={doc}>{reprocessLink}</FailureNote>
         )}
-        {(cancelError || reprocess.error || tagError) && (
+        {(cancelError || reprocess.error || tagError || starError) && (
           <p role="alert" className="mt-0.5 text-xs text-red-700">
             {reprocess.error
               ? `Couldn't reprocess: ${reprocess.error}`
-              : (cancelError ?? tagError)}
+              : (cancelError ?? tagError ?? starError)}
           </p>
         )}
         {reprocess.dialog}
@@ -1170,11 +1231,13 @@ function NoMatches({
   query,
   statusLabel,
   tagLabel,
+  starredOnly,
   onClear,
 }: {
   query: string;
   statusLabel: string | null;
   tagLabel: string | null;
+  starredOnly: boolean;
   onClear: () => void;
 }) {
   return (
@@ -1189,8 +1252,12 @@ function NoMatches({
           <>No documents match &ldquo;{query}&rdquo;.</>
         ) : statusLabel ? (
           <>No documents with status {statusLabel}.</>
-        ) : (
+        ) : tagLabel ? (
           <>No documents with tag {tagLabel}.</>
+        ) : starredOnly ? (
+          <>No starred documents.</>
+        ) : (
+          <>No documents match these filters.</>
         )}
       </p>
       <Button variant="link" className="mt-2 text-sm" onClick={onClear}>

@@ -14,11 +14,13 @@ import {
   HighlightedText,
   tableCellHitHref,
 } from '@/lib/highlight';
+import { SavedSearches } from '@/components/search/SavedSearches';
 import {
   searchDocuments,
   serializeConfidenceQuery,
   viewerHighlightTerm,
   isApproxMatch,
+  type SearchFilters,
   type SearchHit,
   type SearchScope,
   type SearchSnippet,
@@ -89,29 +91,58 @@ export default function SearchPage() {
   const [error, setError] = useState<string | null>(null);
   const [submittedTerm, setSubmittedTerm] = useState('');
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function currentFilters(): SearchFilters {
+    return {
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
+      fileType: fileType || undefined,
+      confidenceQuery: serializeConfidenceQuery(confidenceQuery),
+      sort,
+      scope,
+    };
+  }
+
+  async function runSearch(nextQuery: string, nextFilters: SearchFilters) {
     setLoading(true);
     setError(null);
     try {
-      const term = viewerHighlightTerm(query);
+      const term = viewerHighlightTerm(nextQuery);
       setSubmittedTerm(term);
-      setResults(
-        await searchDocuments(query, {
-          dateFrom: dateFrom || undefined,
-          dateTo: dateTo || undefined,
-          fileType: fileType || undefined,
-          confidenceQuery: serializeConfidenceQuery(confidenceQuery),
-          sort,
-          scope,
-        })
-      );
+      setResults(await searchDocuments(nextQuery, nextFilters));
     } catch (err) {
       setResults(null);
       setError(toApiError(err).message);
     } finally {
       setLoading(false);
     }
+  }
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await runSearch(query, currentFilters());
+  }
+
+  async function applySaved(nextQuery: string, nextFilters: SearchFilters) {
+    setQuery(nextQuery);
+    setDateFrom(nextFilters.dateFrom ?? '');
+    setDateTo(nextFilters.dateTo ?? '');
+    setFileType(nextFilters.fileType ?? '');
+    setSort(nextFilters.sort === 'name' ? 'name' : 'date');
+    setScope(
+      nextFilters.scope === 'text' || nextFilters.scope === 'tables'
+        ? nextFilters.scope
+        : 'all'
+    );
+    if (nextFilters.confidenceQuery) {
+      try {
+        setConfidenceQuery(JSON.parse(nextFilters.confidenceQuery));
+      } catch {
+        setConfidenceQuery({ combinator: 'and', rules: [] });
+      }
+    } else {
+      setConfidenceQuery({ combinator: 'and', rules: [] });
+    }
+    await runSearch(nextQuery, nextFilters);
   }
 
   return (
@@ -230,6 +261,12 @@ export default function SearchPage() {
           </div>
         </fieldset>
       </form>
+
+      <SavedSearches
+        query={query}
+        filters={currentFilters()}
+        onApply={applySaved}
+      />
 
       {error && <Alert>{error}</Alert>}
 

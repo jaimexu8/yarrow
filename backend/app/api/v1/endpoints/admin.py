@@ -9,7 +9,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from yarrow_db.locking import is_lock_timeout, lock_timeout_statement
-from yarrow_db.models import Document, Job, JobPage, ServiceNode, User
+from yarrow_db.models import AdminAction, Document, Job, JobPage, ServiceNode, User
 
 from app.core.config import settings
 from app.core.database import get_db
@@ -19,6 +19,7 @@ from app.schemas.admin import (
     AdminAccount,
     AdminAccountStatus,
     AdminAccountStatusUpdate,
+    AdminActionOut,
     AdminJob,
     AdminJobActionResult,
     AdminJobCancelRequest,
@@ -44,6 +45,23 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 JOB_STATUSES = ("queued", "processing", "completed", "failed", "canceled")
+
+
+def _record_admin_action(
+    db: AsyncSession, admin: User, action: str, target: User
+) -> None:
+    """save who changed which account. copied names survive a later delete."""
+    db.add(
+        AdminAction(
+            admin_id=admin.id,
+            admin_email=admin.email,
+            admin_name=admin.name,
+            action=action,
+            target_account_id=target.id,
+            target_email=target.email,
+            target_name=target.name,
+        )
+    )
 
 
 @router.get("/accounts", response_model=list[AdminAccount])
@@ -82,6 +100,20 @@ async def list_accounts(
         )
         for row in rows
     ]
+
+
+@router.get("/actions", response_model=list[AdminActionOut])
+async def list_admin_actions(
+    db: AsyncSession = Depends(get_db),
+    _admin: User = Depends(get_current_active_admin),
+):
+    """newest first. who disabled, enabled, promoted, demoted, or deleted whom."""
+    result = await db.execute(
+        select(AdminAction).order_by(
+            AdminAction.created_at.desc(), AdminAction.id.desc()
+        )
+    )
+    return list(result.scalars().all())
 
 
 @router.get("/stats", response_model=AdminStats)
@@ -300,10 +332,16 @@ async def update_account_status(
             status_code=status.HTTP_404_NOT_FOUND, detail="Account not found."
         )
 
-    if update.is_active is not None:
+    if update.is_active is not None and account.is_active != update.is_active:
         account.is_active = update.is_active
-    if update.is_admin is not None:
+        _record_admin_action(
+            db, admin, "enable" if update.is_active else "disable", account
+        )
+    if update.is_admin is not None and account.is_admin != update.is_admin:
         account.is_admin = update.is_admin
+        _record_admin_action(
+            db, admin, "promote" if update.is_admin else "demote", account
+        )
 
     await db.commit()
     return AdminAccountStatus(
@@ -332,6 +370,7 @@ async def delete_user_account(
             status_code=status.HTTP_404_NOT_FOUND, detail="Account not found."
         )
 
+    _record_admin_action(db, admin, "delete", account)
     outcome = await delete_account(db, account_id)
     if not outcome.ok:
         raise HTTPException(

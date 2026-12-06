@@ -85,6 +85,10 @@ vi.mock('@/components/documents/DocumentList', () => ({
   DocumentList: () => null,
 }));
 
+vi.mock('@/lib/folders', () => ({
+  listFolders: async () => [],
+}));
+
 function chooseFolder(...files: File[]) {
   const input = screen.getByTestId('folder-input') as HTMLInputElement;
   fireEvent.change(input, { target: { files } });
