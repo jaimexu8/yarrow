@@ -89,9 +89,7 @@ function largePdf(name: string) {
 }
 
 function choose(...files: File[]) {
-  const input = document.querySelector(
-    'input[type=file]'
-  ) as HTMLInputElement;
+  const input = document.querySelector('input[type=file]') as HTMLInputElement;
   fireEvent.change(input, { target: { files } });
 }
 
@@ -131,8 +129,11 @@ describe('Upload page destination folder (US-113)', () => {
   it('leaves files unfiled when no folder is chosen', async () => {
     render(<UploadPage />);
     expect(
-      ((await screen.findByLabelText('Destination folder')) as HTMLSelectElement)
-        .value
+      (
+        (await screen.findByLabelText(
+          'Destination folder'
+        )) as HTMLSelectElement
+      ).value
     ).toBe('');
     choose(pdf('a.pdf'));
     fireEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }));
