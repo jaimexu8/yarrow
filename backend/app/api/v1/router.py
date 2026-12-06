@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
     admin,
+    announcements,
     auth,
     bulk_export,
     documents,
@@ -40,6 +41,9 @@ api_router.include_router(
 )
 api_router.include_router(warnings.router, prefix="/warnings", tags=["warnings"])
 api_router.include_router(admin.router, prefix="/admin", tags=["admin"])
+api_router.include_router(
+    announcements.router, prefix="/announcements", tags=["announcements"]
+)
 api_router.include_router(
     integrations.router, prefix="/integrations", tags=["integrations"]
 )

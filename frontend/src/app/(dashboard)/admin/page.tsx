@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { AnnouncementForm } from '@/components/admin/AnnouncementForm';
 import { SystemStatusPanel } from '@/components/admin/SystemStatusPanel';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
@@ -695,6 +696,7 @@ function AdminBody() {
       ) : (
         <>
           <StatsSection stats={stats} />
+          <AnnouncementForm />
           <SystemStatusPanel />
           <JobsSection jobs={jobs} onAction={setJobAction} />
           <JobActionModal

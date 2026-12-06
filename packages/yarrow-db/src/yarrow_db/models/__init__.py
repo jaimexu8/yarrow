@@ -1,4 +1,5 @@
 from .admin_action import AdminAction
+from .announcement import Announcement
 from .base import Base
 from .batch import Batch
 from .cloud_credential import CloudCredential
@@ -24,6 +25,7 @@ __all__ = [
     "OPEN_PAGE_STATUSES",
     "PAGE_STATUSES",
     "AdminAction",
+    "Announcement",
     "Base",
     "Batch",
     "CloudCredential",

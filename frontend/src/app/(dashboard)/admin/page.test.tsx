@@ -23,6 +23,12 @@ vi.mock('@/components/admin/SystemStatusPanel', () => ({
   SystemStatusPanel: () => <section aria-label="System status" />,
 }));
 
+vi.mock('@/lib/announcements', () => ({
+  getCurrentAnnouncement: vi.fn(async () => null),
+  saveAnnouncement: vi.fn(),
+  deleteAnnouncement: vi.fn(),
+}));
+
 vi.mock('@/lib/admin', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/admin')>();
   return {
