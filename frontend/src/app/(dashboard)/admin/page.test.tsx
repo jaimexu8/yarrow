@@ -30,6 +30,7 @@ vi.mock('@/lib/admin', async (importOriginal) => {
     getAdminStats: vi.fn(),
     listAccounts: vi.fn(),
     listAdminJobs: vi.fn(),
+    listAdminActions: vi.fn(),
     deleteAdminAccount: vi.fn(),
     setAccountActive: vi.fn(),
     forceCancelJob: vi.fn(),
