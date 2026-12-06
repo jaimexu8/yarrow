@@ -67,9 +67,7 @@ it('runs a saved search when it is clicked', async () => {
     },
   ]);
   const onApply = vi.fn();
-  render(
-    <SavedSearches query="" filters={{}} onApply={onApply} />
-  );
+  render(<SavedSearches query="" filters={{}} onApply={onApply} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Invoices' }));
   expect(onApply).toHaveBeenCalledWith('costco', {
     dateFrom: undefined,
