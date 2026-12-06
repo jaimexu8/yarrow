@@ -2,10 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Alert } from '@/components/ui/Alert';
-import {
-  getCurrentAnnouncement,
-  type Announcement,
-} from '@/lib/announcements';
+import { getCurrentAnnouncement, type Announcement } from '@/lib/announcements';
 
 export function AnnouncementBanner() {
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);

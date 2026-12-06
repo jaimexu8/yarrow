@@ -16,9 +16,7 @@ export async function getCurrentAnnouncement(): Promise<Announcement | null> {
   return res.data ?? null;
 }
 
-export async function saveAnnouncement(
-  message: string
-): Promise<Announcement> {
+export async function saveAnnouncement(message: string): Promise<Announcement> {
   const res = await api.put<Announcement>('/api/v1/announcements/current', {
     message,
   });
