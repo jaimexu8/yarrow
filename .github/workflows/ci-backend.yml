@@ -50,7 +50,7 @@ jobs:
           python-version: "3.11"
       - name: Install backend dependencies
         run: |
-          pip install poetry==2.5.1
+          pip install poetry==2.5.2
           cd backend
           poetry config virtualenvs.create false
           # The backend is a non-packaged project (no `packages`/`package-mode`
@@ -84,7 +84,7 @@ jobs:
           python-version: "3.11"
       - name: Install worker dependencies
         run: |
-          pip install poetry==2.5.1
+          pip install poetry==2.5.2
           # The worker project does not depend on ruff; the old combined job
           # got it from the backend install. Pin the backend lock's version.
           pip install ruff==0.17.0
