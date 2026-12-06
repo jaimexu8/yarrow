@@ -322,6 +322,21 @@ async def _get_or_create_batch(
     return batch
 
 
+async def _check_upload_folder(
+    db: AsyncSession, folder_id: UUID, owner_id: UUID
+) -> None:
+    """refuse a destination folder that is missing or someone else's (us-113).
+
+    a 404 either way, like moving a document, so a caller cannot tell other
+    people's folders apart from missing ones.
+    """
+    folder = await db.get(Folder, folder_id)
+    if folder is None or folder.owner_id != owner_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Folder not found"
+        )
+
+
 @router.post("/upload", response_model=UploadResponse)
 async def upload_documents(
     files: list[UploadFile] = File(...),
@@ -329,6 +344,7 @@ async def upload_documents(
     batch_id: UUID | None = Form(None),
     allow_duplicate: bool = Form(False),
     password: str | None = Form(None),
+    folder_id: UUID | None = Form(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -352,7 +368,12 @@ async def upload_documents(
     stores a separate copy, subject to the usual size and quota checks.
 
     ``password`` applies to every password-protected PDF in the request.
+
+    ``folder_id`` (optional) puts every new document of the request in one
+    of the caller's folders (us-113). without it they land in unfiled.
     """
+    if folder_id is not None:
+        await _check_upload_folder(db, folder_id, current_user.id)
     if client_upload_ids is not None:
         if len(client_upload_ids) != len(files):
             raise HTTPException(
@@ -535,6 +556,7 @@ async def upload_documents(
             status="queued",
             client_upload_id=upload_id,
             batch_id=batch.id if batch else None,
+            folder_id=folder_id,
             content_sha256=content_sha256,
         )
         job = Job(

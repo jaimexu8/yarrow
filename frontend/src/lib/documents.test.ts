@@ -47,6 +47,30 @@ it('sends a PDF password as part of the upload form', async () => {
   expect(form.get('client_upload_ids')).toBe('upload-1');
 });
 
+it('sends the destination folder only when one is chosen (US-113)', async () => {
+  vi.mocked(api.post).mockResolvedValue({
+    data: { accepted: [{ document_id: 'doc-1' }], rejected: [] },
+  });
+  const file = new File(['%PDF'], 'a.pdf', { type: 'application/pdf' });
+
+  await uploadDocument(
+    file,
+    'u-1',
+    () => {},
+    undefined,
+    false,
+    undefined,
+    'f-1'
+  );
+  await uploadDocument(file, 'u-2', () => {});
+
+  const [first, second] = vi
+    .mocked(api.post)
+    .mock.calls.map(([, form]) => form as FormData);
+  expect(first.get('folder_id')).toBe('f-1');
+  expect(second.has('folder_id')).toBe(false);
+});
+
 it('keeps a fixed 7-day trash window', () => {
   expect(TRASH_RETENTION_DAYS).toBe(7);
 });

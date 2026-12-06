@@ -53,6 +53,9 @@ class UploadFinalize(BaseModel):
     # 409 UPLOAD_DUPLICATE and the session stays open for a second finalize.
     allow_duplicate: bool = False
     password: str | None = None
+    # the caller's folder to put the new document in (us-113). none means
+    # unfiled.
+    folder_id: UUID | None = None
 
     @field_validator("sha256")
     @classmethod

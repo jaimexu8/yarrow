@@ -412,7 +412,8 @@ export async function uploadDocument(
   onProgress: (percent: number) => void,
   batchId?: string,
   allowDuplicate = false,
-  password?: string
+  password?: string,
+  folderId?: string
 ): Promise<UploadOutcome> {
   const form = new FormData();
   form.append('files', file);
@@ -421,6 +422,8 @@ export async function uploadDocument(
   if (batchId) form.append('batch_id', batchId);
   if (allowDuplicate) form.append('allow_duplicate', 'true');
   if (password !== undefined) form.append('password', password);
+  // the folder the new document goes in (us-113). left out means unfiled.
+  if (folderId) form.append('folder_id', folderId);
   try {
     const res = await api.post<UploadResponse>(
       '/api/v1/documents/upload',

@@ -117,6 +117,10 @@ vi.mock('@/components/documents/DocumentList', () => ({
   DocumentList: () => null,
 }));
 
+vi.mock('@/lib/folders', () => ({
+  listFolders: async () => [],
+}));
+
 const accepted: UploadOutcome = {
   kind: 'accepted',
   documentId: 'doc',
