@@ -168,7 +168,6 @@ export async function recordDocumentView(id: string): Promise<void> {
   await api.post(`/api/v1/documents/${id}/view`);
 }
 
-
 /**
  * Move a document into a folder, or unfile it with null (US-103).
  */
