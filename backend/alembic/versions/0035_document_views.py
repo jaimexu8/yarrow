@@ -1,7 +1,7 @@
 """document_views, when each user last opened a document (US-112)
 
 Revision ID: 0035_document_views
-Revises: 0034
+Revises: 0035_admin_actions, 0035_document_notes, 0035_starred, 0035_saved_searches
 Create Date: 2026-12-06
 """
 
@@ -11,7 +11,12 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "0035_document_views"
-down_revision = "0034"
+down_revision = (
+    "0035_admin_actions",
+    "0035_document_notes",
+    "0035_starred",
+    "0035_saved_searches",
+)
 branch_labels = None
 depends_on = None
 
