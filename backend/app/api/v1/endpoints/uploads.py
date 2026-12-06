@@ -39,6 +39,7 @@ from app.api.v1.endpoints.documents import (
     CONTENT_TYPE_BY_EXTENSION,
     SNIFF_BYTES,
     _accepted_for,
+    _check_upload_folder,
     _duplicate_rejection,
     _get_or_create_batch,
     _identical_document,
@@ -517,6 +518,9 @@ async def finalize_upload(
         return await _accepted_for(db, document)
     _require_open(upload)
     batch_id = payload.batch_id or upload.batch_id
+    if payload.folder_id is not None:
+        # checked before the slow assembly, so a bad folder costs nothing.
+        await _check_upload_folder(db, payload.folder_id, current_user.id)
 
     chunks = list(
         await db.scalars(
@@ -640,6 +644,7 @@ async def finalize_upload(
         pdf_password=pdf_password,
         status="queued",
         batch_id=batch.id if batch else None,
+        folder_id=payload.folder_id,
         # The US-79 fingerprint, so later uploads of these bytes are warned.
         content_sha256=digest,
     )
