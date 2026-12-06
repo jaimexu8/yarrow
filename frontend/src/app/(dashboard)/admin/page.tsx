@@ -9,6 +9,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Spinner } from '@/components/ui/Spinner';
 import { useAuth } from '@/context/AuthContext';
 import {
+  ADMIN_ACTION_LABELS,
   deleteAdminAccount,
   getAdminStats,
   isActiveJob,
@@ -16,9 +17,11 @@ import {
   JOBS_POLL_INTERVAL_MS,
   jobStage,
   listAccounts,
+  listAdminActions,
   listAdminJobs,
   setAccountStatus,
   type AdminAccount,
+  type AdminAction,
   type AdminJob,
   type AdminStats,
   type JobStatusCounts,
@@ -319,6 +322,71 @@ function JobsSection({
   );
 }
 
+function actionWhen(value: string): string {
+  return parseApiDate(value).toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+}
+
+function ActivitySection({ actions }: { actions: AdminAction[] }) {
+  return (
+    <section className="space-y-3">
+      <h2 className="text-lg font-semibold text-slate-900">Activity</h2>
+      {actions.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-600">
+          No admin actions yet.
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[40rem] border-separate border-spacing-y-2 text-sm">
+            <thead>
+              <tr>
+                <th className={HEAD}>Time</th>
+                <th className={HEAD}>Admin</th>
+                <th className={HEAD}>Action</th>
+                <th className={HEAD}>Account</th>
+              </tr>
+            </thead>
+            <tbody>
+              {actions.map((row) => (
+                <tr key={row.id}>
+                  <td className={cn(CELL, 'whitespace-nowrap text-slate-700')}>
+                    {actionWhen(row.created_at)}
+                  </td>
+                  <td className={CELL}>
+                    <span className="font-medium text-slate-900">
+                      {row.admin_name || row.admin_email}
+                    </span>
+                    {row.admin_name && (
+                      <p className="text-xs text-slate-500">
+                        {row.admin_email}
+                      </p>
+                    )}
+                  </td>
+                  <td className={cn(CELL, 'text-slate-700')}>
+                    {ADMIN_ACTION_LABELS[row.action] ?? row.action}
+                  </td>
+                  <td className={CELL}>
+                    <span className="font-medium text-slate-900">
+                      {row.target_name || row.target_email}
+                    </span>
+                    {row.target_name && (
+                      <p className="text-xs text-slate-500">
+                        {row.target_email}
+                      </p>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function AccountsSection({
   accounts,
   onStatusChange,
@@ -360,6 +428,8 @@ function AdminBody() {
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [accounts, setAccounts] = useState<AdminAccount[] | null>(null);
   const [jobs, setJobs] = useState<AdminJob[] | null>(null);
+  const [tab, setTab] = useState<'overview' | 'activity'>('overview');
+  const [actions, setActions] = useState<AdminAction[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pendingAccountId, setPendingAccountId] = useState<string | null>(null);
@@ -495,6 +565,24 @@ function AdminBody() {
   }, []);
 
   useEffect(() => {
+    if (tab !== 'activity') return;
+    let current = true;
+    listAdminActions()
+      .then((rows) => {
+        if (!current) return;
+        setActions(rows);
+      })
+      .catch((err) => {
+        if (!current) return;
+        setActions([]);
+        setActionError(toApiError(err).message);
+      });
+    return () => {
+      current = false;
+    };
+  }, [tab]);
+
+  useEffect(() => {
     if (!jobs?.some(isActiveJob)) return;
     let current = true;
     const timer = setTimeout(() => {
@@ -528,8 +616,36 @@ function AdminBody() {
     ? accountToDelete.name || accountToDelete.email
     : '';
 
+  const tabs: { id: 'overview' | 'activity'; label: string }[] = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'activity', label: 'Activity' },
+  ];
+
   return (
     <>
+      <div
+        role="tablist"
+        aria-label="Admin sections"
+        className="flex gap-2 border-b border-slate-200"
+      >
+        {tabs.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            onClick={() => setTab(item.id)}
+            className={cn(
+              '-mb-px border-b-2 px-3 py-2 text-sm font-medium',
+              tab === item.id
+                ? 'border-slate-900 text-slate-900'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
       <Modal
         open={confirmModalOpen}
         onClose={() => setConfirmModalOpen(false)}
@@ -565,31 +681,48 @@ function AdminBody() {
           </p>
         )}
       </Modal>
-      <StatsSection stats={stats} />
-      <SystemStatusPanel />
-      <JobsSection jobs={jobs} onAction={setJobAction} />
-      <JobActionModal
-        key={jobAction ? `${jobAction.kind}-${jobAction.job.id}` : 'none'}
-        action={jobAction}
-        onClose={() => setJobAction(null)}
-        onDone={() =>
-          reloadJobs().catch((err) => setActionError(toApiError(err).message))
-        }
-      />
-      <div className="space-y-3">
-        {actionError && <Alert>{actionError}</Alert>}
-        <AccountsSection
-          accounts={accounts}
-          onStatusChange={changeAccountStatus}
-          onAdminStatusChange={onAdminStatusChange}
-          onDelete={(account) => {
-            setDeleteError(null);
-            setAccountToDelete(account);
-          }}
-          pendingAccountId={pendingAccountId}
-          currentUserId={user?.id}
-        />
-      </div>
+      {tab === 'activity' ? (
+        <div className="space-y-3">
+          {actionError && <Alert>{actionError}</Alert>}
+          {actions ? (
+            <ActivitySection actions={actions} />
+          ) : (
+            <div className="flex justify-center py-12 text-slate-500">
+              <Spinner label="Loading activity" />
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          <StatsSection stats={stats} />
+          <SystemStatusPanel />
+          <JobsSection jobs={jobs} onAction={setJobAction} />
+          <JobActionModal
+            key={jobAction ? `${jobAction.kind}-${jobAction.job.id}` : 'none'}
+            action={jobAction}
+            onClose={() => setJobAction(null)}
+            onDone={() =>
+              reloadJobs().catch((err) =>
+                setActionError(toApiError(err).message)
+              )
+            }
+          />
+          <div className="space-y-3">
+            {actionError && <Alert>{actionError}</Alert>}
+            <AccountsSection
+              accounts={accounts}
+              onStatusChange={changeAccountStatus}
+              onAdminStatusChange={onAdminStatusChange}
+              onDelete={(account) => {
+                setDeleteError(null);
+                setAccountToDelete(account);
+              }}
+              pendingAccountId={pendingAccountId}
+              currentUserId={user?.id}
+            />
+          </div>
+        </>
+      )}
       <Modal
         open={accountToDelete !== null}
         onClose={() => {
@@ -642,8 +775,8 @@ export default function AdminPage() {
             Admin
           </h1>
           <p className="text-sm text-slate-600">
-            System totals, service health, every user account, and processing
-            jobs.
+            System totals, service health, every user account, processing jobs,
+            and a log of account actions.
           </p>
         </div>
         <AdminBody />

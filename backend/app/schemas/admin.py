@@ -35,6 +35,22 @@ class AdminAccountStatus(BaseModel):
     is_admin: bool
 
 
+class AdminActionOut(BaseModel):
+    """one row from the admin action log (nfr-22)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    admin_id: UUID | None
+    admin_email: str
+    admin_name: str | None
+    action: str
+    target_account_id: UUID | None
+    target_email: str
+    target_name: str | None
+    created_at: datetime
+
+
 class JobStatusCounts(BaseModel):
     queued: int
     processing: int
