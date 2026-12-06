@@ -25,7 +25,7 @@ import {
   useViewer,
   type ViewMode,
 } from '@/components/viewer/ViewerContext';
-import { isWorkingOn } from '@/lib/documents';
+import { isWorkingOn, recordDocumentView } from '@/lib/documents';
 import { toApiError } from '@/lib/errors';
 import { useDocumentProgress } from '@/lib/useDocumentProgress';
 import { getDocumentTree, type DocumentTree } from '@/lib/viewer';
@@ -52,6 +52,10 @@ function DocumentViewer({ documentId }: { documentId: string }) {
   const requestedPage = Number(searchParams.get('page'));
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    recordDocumentView(documentId).catch(() => {});
+  }, [documentId]);
 
   useEffect(() => {
     let current = true;

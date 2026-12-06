@@ -3,7 +3,9 @@ import api from './api';
 import {
   TRASH_RETENTION_DAYS,
   listDocuments,
+  listRecentDocuments,
   moveDocumentToFolder,
+  recordDocumentView,
   setDocumentStarred,
   trashDaysLeft,
   uploadDocument,
@@ -146,5 +148,19 @@ describe('documents client starring', () => {
     expect(api.patch).toHaveBeenCalledWith('/api/v1/documents/doc-1/star', {
       starred: true,
     });
+  });
+});
+
+describe('documents client recently viewed', () => {
+  it('lists recently viewed documents', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: [] });
+    await listRecentDocuments();
+    expect(api.get).toHaveBeenCalledWith('/api/v1/documents/recent');
+  });
+
+  it('records a view', async () => {
+    vi.mocked(api.post).mockResolvedValueOnce({});
+    await recordDocumentView('doc-1');
+    expect(api.post).toHaveBeenCalledWith('/api/v1/documents/doc-1/view');
   });
 });

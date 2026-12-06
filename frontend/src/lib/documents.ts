@@ -159,6 +159,15 @@ export async function setDocumentStarred(
   return res.data;
 }
 
+export async function listRecentDocuments(): Promise<DocumentSummary[]> {
+  const res = await api.get<DocumentSummary[]>('/api/v1/documents/recent');
+  return res.data;
+}
+
+export async function recordDocumentView(id: string): Promise<void> {
+  await api.post(`/api/v1/documents/${id}/view`);
+}
+
 /**
  * Move a document into a folder, or unfile it with null (US-103).
  */

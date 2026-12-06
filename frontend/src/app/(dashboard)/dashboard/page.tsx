@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import { AnnouncementBanner } from '@/components/announcements/AnnouncementBanner';
 import { DocumentLibrary } from '@/components/documents/DocumentTable';
+import { RecentlyViewed } from '@/components/documents/RecentlyViewed';
 import { StorageQuotaBanner } from '@/components/storage/StorageQuotaBanner';
 import { StorageQuotaIndicator } from '@/components/storage/StorageQuotaIndicator';
 
@@ -30,6 +31,7 @@ export default function DashboardPage() {
       </div>
       <AnnouncementBanner />
       <StorageQuotaBanner />
+      <RecentlyViewed />
       <DocumentLibrary />
     </div>
   );

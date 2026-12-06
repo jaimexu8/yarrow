@@ -34,6 +34,7 @@ from yarrow_db.models import (
     Document,
     DocumentShare,
     DocumentTag,
+    DocumentView,
     Folder,
     Job,
     Page,
@@ -756,6 +757,58 @@ async def list_trashed_documents(
         .order_by(Document.deleted_at.desc())
     )
     return await documents_out(db, list(result.scalars().all()))
+
+
+@router.get("/recent", response_model=list[DocumentOut])
+async def list_recent_documents(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """the documents this user last opened, newest first (us-112)."""
+    await _cleanup_expired_trash(db)
+    shared_subquery = select(DocumentShare.document_id).where(
+        DocumentShare.shared_with_user_id == current_user.id
+    )
+    result = await db.execute(
+        select(Document)
+        .join(DocumentView, DocumentView.document_id == Document.id)
+        .where(
+            DocumentView.user_id == current_user.id,
+            Document.deleted_at.is_(None),
+            or_(
+                Document.owner_id == current_user.id,
+                Document.id.in_(shared_subquery),
+            ),
+        )
+        .order_by(DocumentView.viewed_at.desc())
+        .limit(10)
+    )
+    return await documents_out(db, list(result.scalars().all()))
+
+
+@router.post("/{document_id}/view", status_code=status.HTTP_204_NO_CONTENT)
+async def record_document_view(
+    access: DocumentAccess = Depends(require_read_access),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """remember that the caller opened this document (us-112)."""
+    now = datetime.now(UTC).replace(tzinfo=None)
+    stmt = (
+        pg_insert(DocumentView)
+        .values(
+            user_id=current_user.id,
+            document_id=access.document.id,
+            viewed_at=now,
+        )
+        .on_conflict_do_update(
+            index_elements=["user_id", "document_id"],
+            set_={"viewed_at": now},
+        )
+    )
+    await db.execute(stmt)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete("/trash", status_code=status.HTTP_204_NO_CONTENT)
