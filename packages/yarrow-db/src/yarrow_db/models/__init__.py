@@ -9,6 +9,7 @@ from .job import JOB_ERROR_STAGES, JOB_STAGES, Job, JobErrorStage, JobStage
 from .job_page import OPEN_PAGE_STATUSES, PAGE_STATUSES, JobPage, PageStatus
 from .page import Page
 from .region import Region, RegionImage, RegionText
+from .saved_search import SavedSearch
 from .service_node import ServiceNode
 from .share import DocumentShare
 from .table import RegionTable, Table, TableCell
@@ -41,6 +42,7 @@ __all__ = [
     "RegionImage",
     "RegionTable",
     "RegionText",
+    "SavedSearch",
     "ServiceNode",
     "Table",
     "TableCell",
