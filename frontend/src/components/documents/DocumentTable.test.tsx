@@ -42,6 +42,7 @@ vi.mock('@/lib/documents', async (importOriginal) => {
     bulkDelete: vi.fn(),
     bulkReprocess: vi.fn(),
     moveDocumentToFolder: vi.fn(),
+    setDocumentStarred: vi.fn(),
   };
 });
 

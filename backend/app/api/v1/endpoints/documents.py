@@ -76,6 +76,7 @@ from app.schemas import (
     DocumentOut,
     DocumentProgress,
     DocumentRename,
+    DocumentStarUpdate,
     DuplicateOf,
     JobOut,
     ModelUsage,
@@ -631,6 +632,16 @@ async def upload_documents(
     return UploadResponse(accepted=accepted, rejected=rejected)
 
 
+def _with_starred(query, starred: bool | None, owner_id: UUID):
+    """limit a library query to the caller's starred files (us-109)."""
+    if starred is True:
+        return query.where(
+            Document.starred.is_(True),
+            Document.owner_id == owner_id,
+        )
+    return query
+
+
 @router.get("/", response_model=list[DocumentOut])
 async def list_documents(
     folder_id: str | None = Query(
@@ -642,6 +653,10 @@ async def list_documents(
         ),
     ),
     tag_id: UUID | None = None,
+    starred: bool | None = Query(
+        default=None,
+        description="when true, only the caller's starred documents (us-109)",
+    ),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -677,6 +692,7 @@ async def list_documents(
                     detail="Folder not found",
                 )
             query = query.where(Document.folder_id == folder_uuid)
+        query = _with_starred(query, starred, current_user.id)
         result = await db.execute(query.order_by(Document.created_at.desc()))
         return await documents_out(db, list(result.scalars().all()))
 
@@ -684,17 +700,15 @@ async def list_documents(
         shared_subquery = select(DocumentShare.document_id).where(
             DocumentShare.shared_with_user_id == current_user.id
         )
-        result = await db.execute(
-            select(Document)
-            .where(
-                Document.deleted_at.is_(None),
-                or_(
-                    Document.owner_id == current_user.id,
-                    Document.id.in_(shared_subquery),
-                ),
-            )
-            .order_by(Document.created_at.desc())
+        query = select(Document).where(
+            Document.deleted_at.is_(None),
+            or_(
+                Document.owner_id == current_user.id,
+                Document.id.in_(shared_subquery),
+            ),
         )
+        query = _with_starred(query, starred, current_user.id)
+        result = await db.execute(query.order_by(Document.created_at.desc()))
         return await documents_out(db, list(result.scalars().all()))
 
     # folder filters are for the owner's docs only; shares stay in the
@@ -721,6 +735,7 @@ async def list_documents(
             )
         query = query.where(Document.folder_id == folder_uuid)
 
+    query = _with_starred(query, starred, current_user.id)
     result = await db.execute(query.order_by(Document.created_at.desc()))
     return await documents_out(db, list(result.scalars().all()))
 
@@ -1156,6 +1171,26 @@ async def move_document_to_folder(
                 detail="Folder not found",
             )
     document.folder_id = body.folder_id
+    await db.commit()
+    await db.refresh(document)
+    return (await documents_out(db, [document]))[0]
+
+
+@router.patch("/{document_id}/star", response_model=DocumentOut)
+async def set_document_starred(
+    body: DocumentStarUpdate,
+    access: DocumentAccess = Depends(get_document_access),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """star or unstar a document the caller owns (us-109)."""
+    if access.document.owner_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the owner can star this document",
+        )
+    document = access.document
+    document.starred = body.starred
     await db.commit()
     await db.refresh(document)
     return (await documents_out(db, [document]))[0]
