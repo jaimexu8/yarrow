@@ -15,6 +15,17 @@ vi.mock('@/lib/search', async (importOriginal) => {
   return { ...actual, searchDocuments: vi.fn() };
 });
 
+vi.mock('@/lib/savedSearches', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/savedSearches')>();
+  return {
+    ...actual,
+    listSavedSearches: vi.fn(async () => []),
+    createSavedSearch: vi.fn(),
+    renameSavedSearch: vi.fn(),
+    deleteSavedSearch: vi.fn(),
+  };
+});
+
 import { searchDocuments } from '@/lib/search';
 
 afterEach(() => {
