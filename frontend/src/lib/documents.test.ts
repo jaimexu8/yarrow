@@ -4,6 +4,7 @@ import {
   TRASH_RETENTION_DAYS,
   listDocuments,
   moveDocumentToFolder,
+  setDocumentStarred,
   trashDaysLeft,
   uploadDocument,
 } from './documents';
@@ -84,6 +85,14 @@ describe('documents client folders', () => {
     });
   });
 
+  it('listDocuments sends starred when the starred filter is on', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: [] });
+    await listDocuments(undefined, undefined, true);
+    expect(api.get).toHaveBeenCalledWith('/api/v1/documents/', {
+      params: { starred: 'true' },
+    });
+  });
+
   it('moveDocumentToFolder patches folder_id', async () => {
     const doc = { id: 'doc-1', folder_id: 'folder-1' };
     vi.mocked(api.patch).mockResolvedValueOnce({ data: doc });
@@ -100,6 +109,18 @@ describe('documents client folders', () => {
     await moveDocumentToFolder('doc-1', null);
     expect(api.patch).toHaveBeenCalledWith('/api/v1/documents/doc-1/folder', {
       folder_id: null,
+    });
+  });
+});
+
+describe('documents client starring', () => {
+  it('setDocumentStarred patches starred', async () => {
+    const doc = { id: 'doc-1', starred: true };
+    vi.mocked(api.patch).mockResolvedValueOnce({ data: doc });
+    const result = await setDocumentStarred('doc-1', true);
+    expect(result).toEqual(doc);
+    expect(api.patch).toHaveBeenCalledWith('/api/v1/documents/doc-1/star', {
+      starred: true,
     });
   });
 });
