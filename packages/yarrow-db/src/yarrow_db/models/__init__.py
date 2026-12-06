@@ -3,6 +3,7 @@ from .base import Base
 from .batch import Batch
 from .cloud_credential import CloudCredential
 from .document import Document
+from .document_note import DocumentNote
 from .folder import Folder
 from .job import JOB_ERROR_STAGES, JOB_STAGES, Job, JobErrorStage, JobStage
 from .job_page import OPEN_PAGE_STATUSES, PAGE_STATUSES, JobPage, PageStatus
@@ -26,6 +27,7 @@ __all__ = [
     "Batch",
     "CloudCredential",
     "Document",
+    "DocumentNote",
     "DocumentShare",
     "DocumentTag",
     "Folder",

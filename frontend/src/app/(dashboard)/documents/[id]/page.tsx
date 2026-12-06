@@ -7,6 +7,7 @@ import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { ExtractedContentList } from '@/components/viewer/ExtractedContentList';
+import { NotesPanel } from '@/components/viewer/NotesPanel';
 import { OriginalPane } from '@/components/viewer/OriginalPane';
 import { ProcessingProgressBar } from '@/components/viewer/ProcessingProgressBar';
 import {
@@ -199,7 +200,12 @@ function DocumentViewerLayout({ refresh }: { refresh: () => void }) {
               }
             />
           }
-          extracted={<ExtractedContentList />}
+          extracted={
+            <>
+              <ExtractedContentList />
+              <NotesPanel />
+            </>
+          }
         />
       </div>
     </div>

@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     folders,
     health,
     integrations,
+    notes,
     parsed,
     regions,
     search,
@@ -25,6 +26,7 @@ api_router.include_router(folders.router, prefix="/folders", tags=["folders"])
 api_router.include_router(documents.router, prefix="/documents", tags=["documents"])
 api_router.include_router(uploads.router, prefix="/uploads", tags=["uploads"])
 api_router.include_router(tags.document_router, prefix="/documents", tags=["tags"])
+api_router.include_router(notes.router, prefix="/documents", tags=["notes"])
 api_router.include_router(tags.router, prefix="/tags", tags=["tags"])
 api_router.include_router(sharing.router, prefix="/documents", tags=["sharing"])
 api_router.include_router(parsed.router, prefix="/documents", tags=["parsed"])
