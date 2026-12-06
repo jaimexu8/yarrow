@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import {
+  useEffect,
   useId,
   useRef,
   useState,
@@ -15,6 +16,7 @@ import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { PasswordInput } from '@/components/ui/PasswordInput';
+import { Select } from '@/components/ui/Select';
 import { announceBatchActivity, sealBatch } from '@/lib/batchNotifications';
 import { cn } from '@/lib/cn';
 import {
@@ -31,6 +33,7 @@ import {
   type FolderScan,
   type FoundFile,
 } from '@/lib/folderFiles';
+import { listFolders, type Folder } from '@/lib/folders';
 import {
   discardResumable,
   isResumable,
@@ -70,6 +73,8 @@ type Item = {
   uploadId: string;
   /** The run this file was last sent in, so a Retry rejoins that run. */
   batchId?: string;
+  /** the folder this file was last sent to (us-113), so a retry keeps it. */
+  folderId?: string;
   status: ItemStatus;
   progress: number;
   message?: string;
@@ -159,6 +164,23 @@ export default function UploadPage() {
   );
   const [dragging, setDragging] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  // the user's folders and the one new uploads go in (us-113). '' is unfiled.
+  const folderSelectId = useId();
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [folderId, setFolderId] = useState('');
+
+  useEffect(() => {
+    let current = true;
+    // without the list the picker stays hidden and uploads go to unfiled.
+    listFolders()
+      .then((items) => {
+        if (current) setFolders(items);
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, []);
   // The run whose progress is shown, remembered for the tab so coming back
   // to this page picks it up again (US-31).
   const batchId = useStoredBatchId();
@@ -272,8 +294,14 @@ export default function UploadPage() {
         const item = items.find((candidate) => candidate.key === key);
         if (!item) continue;
         const runId = newRun ? freshRun : (item.batchId ?? batchId ?? freshRun);
+        const destination = newRun ? folderId || undefined : item.folderId;
         const askForCopy = allowDuplicate || item.allowDuplicate === true;
-        update(key, { status: 'uploading', progress: 0, batchId: runId });
+        update(key, {
+          status: 'uploading',
+          progress: 0,
+          batchId: runId,
+          folderId: destination,
+        });
         const onProgress = (progress: number) => update(key, { progress });
         const send = async (pdfPassword?: string) => {
           if (isResumable(item.file)) {
@@ -285,6 +313,7 @@ export default function UploadPage() {
               signal: controller.signal,
               allowDuplicate: askForCopy,
               password: pdfPassword,
+              folderId: destination,
             });
             controllers.current.delete(key);
             return outcome;
@@ -295,7 +324,8 @@ export default function UploadPage() {
               onProgress,
               runId,
               askForCopy,
-              pdfPassword
+              pdfPassword,
+              destination
             );
           }
         };
@@ -627,6 +657,25 @@ export default function UploadPage() {
             )}
           </div>
         </div>
+
+        {folders.length > 0 && (
+          <div className="max-w-xs">
+            <Select
+              id={folderSelectId}
+              label="Destination folder"
+              value={folderId}
+              disabled={uploading}
+              onChange={(event) => setFolderId(event.target.value)}
+            >
+              <option value="">Unfiled</option>
+              {folders.map((folder) => (
+                <option key={folder.id} value={folder.id}>
+                  {folder.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
 
         <div aria-live="polite">
           {scanning > 0 && (

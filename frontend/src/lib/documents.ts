@@ -54,6 +54,7 @@ export type DocumentSummary = {
   created_at: string | null;
   deleted_at?: string | null;
   folder_id: string | null;
+  starred?: boolean;
   reprocess?: ReprocessInfo | null;
   tags?: DocumentTag[];
   model_name?: string | null;
@@ -131,16 +132,29 @@ export async function getDocument(id: string): Promise<DocumentDetail> {
  */
 export async function listDocuments(
   folderId?: string | null,
-  tagId?: string
+  tagId?: string,
+  starred?: boolean
 ): Promise<DocumentSummary[]> {
   const filters: Record<string, string> = {};
   if (folderId !== undefined) {
     filters.folder_id = folderId === null ? 'null' : folderId;
   }
   if (tagId !== undefined) filters.tag_id = tagId;
+  if (starred === true) filters.starred = 'true';
   const params = Object.keys(filters).length > 0 ? filters : undefined;
   const res = await api.get<DocumentSummary[]>('/api/v1/documents/', {
     params,
+  });
+  return res.data;
+}
+
+/** star or unstar a document the caller owns (us-109). */
+export async function setDocumentStarred(
+  id: string,
+  starred: boolean
+): Promise<DocumentSummary> {
+  const res = await api.patch<DocumentSummary>(`/api/v1/documents/${id}/star`, {
+    starred,
   });
   return res.data;
 }
@@ -412,7 +426,8 @@ export async function uploadDocument(
   onProgress: (percent: number) => void,
   batchId?: string,
   allowDuplicate = false,
-  password?: string
+  password?: string,
+  folderId?: string
 ): Promise<UploadOutcome> {
   const form = new FormData();
   form.append('files', file);
@@ -421,6 +436,8 @@ export async function uploadDocument(
   if (batchId) form.append('batch_id', batchId);
   if (allowDuplicate) form.append('allow_duplicate', 'true');
   if (password !== undefined) form.append('password', password);
+  // the folder the new document goes in (us-113). left out means unfiled.
+  if (folderId) form.append('folder_id', folderId);
   try {
     const res = await api.post<UploadResponse>(
       '/api/v1/documents/upload',

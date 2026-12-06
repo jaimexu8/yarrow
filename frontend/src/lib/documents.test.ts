@@ -4,6 +4,7 @@ import {
   TRASH_RETENTION_DAYS,
   listDocuments,
   moveDocumentToFolder,
+  setDocumentStarred,
   trashDaysLeft,
   uploadDocument,
 } from './documents';
@@ -47,6 +48,30 @@ it('sends a PDF password as part of the upload form', async () => {
   expect(form.get('client_upload_ids')).toBe('upload-1');
 });
 
+it('sends the destination folder only when one is chosen (US-113)', async () => {
+  vi.mocked(api.post).mockResolvedValue({
+    data: { accepted: [{ document_id: 'doc-1' }], rejected: [] },
+  });
+  const file = new File(['%PDF'], 'a.pdf', { type: 'application/pdf' });
+
+  await uploadDocument(
+    file,
+    'u-1',
+    () => {},
+    undefined,
+    false,
+    undefined,
+    'f-1'
+  );
+  await uploadDocument(file, 'u-2', () => {});
+
+  const [first, second] = vi
+    .mocked(api.post)
+    .mock.calls.map(([, form]) => form as FormData);
+  expect(first.get('folder_id')).toBe('f-1');
+  expect(second.has('folder_id')).toBe(false);
+});
+
 it('keeps a fixed 7-day trash window', () => {
   expect(TRASH_RETENTION_DAYS).toBe(7);
 });
@@ -84,6 +109,14 @@ describe('documents client folders', () => {
     });
   });
 
+  it('listDocuments sends starred when the starred filter is on', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: [] });
+    await listDocuments(undefined, undefined, true);
+    expect(api.get).toHaveBeenCalledWith('/api/v1/documents/', {
+      params: { starred: 'true' },
+    });
+  });
+
   it('moveDocumentToFolder patches folder_id', async () => {
     const doc = { id: 'doc-1', folder_id: 'folder-1' };
     vi.mocked(api.patch).mockResolvedValueOnce({ data: doc });
@@ -100,6 +133,18 @@ describe('documents client folders', () => {
     await moveDocumentToFolder('doc-1', null);
     expect(api.patch).toHaveBeenCalledWith('/api/v1/documents/doc-1/folder', {
       folder_id: null,
+    });
+  });
+});
+
+describe('documents client starring', () => {
+  it('setDocumentStarred patches starred', async () => {
+    const doc = { id: 'doc-1', starred: true };
+    vi.mocked(api.patch).mockResolvedValueOnce({ data: doc });
+    const result = await setDocumentStarred('doc-1', true);
+    expect(result).toEqual(doc);
+    expect(api.patch).toHaveBeenCalledWith('/api/v1/documents/doc-1/star', {
+      starred: true,
     });
   });
 });

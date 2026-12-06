@@ -6,6 +6,7 @@ import {
   jobQueuePlace,
   isActiveJob,
   jobStage,
+  listAdminActions,
   listAdminJobs,
   retryJob,
   type AdminJob,
@@ -64,6 +65,25 @@ it('shows queue place for a queued job', () => {
 
 it('capitalizes the current stage', () => {
   expect(jobStage(job({ current_stage: 'parsing' }))).toBe('Parsing');
+});
+
+it('loads the admin action log newest first as returned', async () => {
+  const rows = [
+    {
+      id: 'a1',
+      admin_id: 'admin-1',
+      admin_email: 'admin@example.com',
+      admin_name: 'Aagam',
+      action: 'disable',
+      target_account_id: 'user-2',
+      target_email: 'pat@example.com',
+      target_name: 'Pat Lee',
+      created_at: '2026-01-02T00:00:00',
+    },
+  ];
+  vi.mocked(api.get).mockResolvedValue({ data: rows });
+  await expect(listAdminActions()).resolves.toEqual(rows);
+  expect(api.get).toHaveBeenCalledWith('/api/v1/admin/actions');
 });
 
 it('deletes an account by id', async () => {

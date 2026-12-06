@@ -101,6 +101,8 @@ class DocumentOut(BaseModel):
     deleted_at: datetime | None = None
     # null means unfiled (US-103).
     folder_id: UUID | None = None
+    # the owner marked this as important (us-109).
+    starred: bool = False
     # Filled in by the endpoint (see app.services.reprocess); not a column.
     reprocess: ReprocessInfo | None = None
     # filled in by documents_out from document_tags; not a column.
@@ -117,6 +119,12 @@ class DocumentOut(BaseModel):
             self.error_message, self.status, DOCUMENT_FAILED_MESSAGE
         )
         return self
+
+
+class DocumentStarUpdate(BaseModel):
+    """star or unstar a document the caller owns (us-109)."""
+
+    starred: bool
 
 
 class DocumentRename(BaseModel):
