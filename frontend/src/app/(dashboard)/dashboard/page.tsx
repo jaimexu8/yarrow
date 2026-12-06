@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import { DocumentLibrary } from '@/components/documents/DocumentTable';
+import { RecentlyViewed } from '@/components/documents/RecentlyViewed';
 import { StorageQuotaBanner } from '@/components/storage/StorageQuotaBanner';
 import { StorageQuotaIndicator } from '@/components/storage/StorageQuotaIndicator';
 
@@ -28,6 +29,7 @@ export default function DashboardPage() {
         <StorageQuotaIndicator className="max-w-sm" />
       </div>
       <StorageQuotaBanner />
+      <RecentlyViewed />
       <DocumentLibrary />
     </div>
   );
