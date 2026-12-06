@@ -123,7 +123,7 @@ jobs:
           python-version: "3.11"
       - name: Install backend dependencies
         run: |
-          pip install poetry==2.5.1
+          pip install poetry==2.5.2
           cd backend
           poetry config virtualenvs.create false
           poetry install --no-root
