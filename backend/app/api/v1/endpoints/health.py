@@ -39,9 +39,7 @@ async def health_check(db: AsyncSession = Depends(get_db)):
 
     # Check Valkey/Redis
     try:
-        r = redis.from_url(
-            f"redis://{settings.VALKEY_HOST}:{settings.VALKEY_PORT}/{settings.VALKEY_DB}"
-        )
+        r = redis.from_url(settings.valkey_url)
         await r.ping()
         status["valkey"] = "connected"
     except Exception:

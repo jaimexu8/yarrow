@@ -277,6 +277,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      target: dev
     container_name: yarrow_frontend
     ports:
       - "3000:3000"
