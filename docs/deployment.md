@@ -50,7 +50,8 @@ Set them in the deployment's environment (see docs/deployment.md). Development d
 | `POSTGRES_PASSWORD` | backend, worker | Set, not `yarrow_password`. |
 | `POSTGRES_HOST`, `POSTGRES_DB`, `POSTGRES_USER` | backend, worker | Not empty. |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | backend, worker | Set, not `rustfsadmin`. On AWS with an instance or task role, leave both keys **and** `S3_ENDPOINT` empty instead (an empty value is read as unset, so the role is used). Not checked when `USE_LOCAL_STORAGE=true`. |
-| `SMTP_HOST` | backend | Set to a real mail server, not the development mail catcher (`mailpit` or `yarrow_mailpit`, in any letter case). Sign-up and password reset depend on it. |
+| `SMTP_HOST` | backend | Set to a real mail server, not the development mail catcher (`mailpit` or `yarrow_mailpit`, in any letter case). Sign-up and password reset depend on it. Not needed, and not checked, when `RESEND_API_KEY` is set. |
+| `RESEND_API_KEY` | backend | Optional. When set, mail is sent through Resend's HTTPS API and every `SMTP_*` setting is ignored. Use it where outbound SMTP is blocked (Railway below the Pro plan). `EMAIL_FROM` must then be on a domain verified with Resend. |
 | `SMTP_PASSWORD` | backend | Set whenever `SMTP_USER` is set. |
 | `SMTP_USE_TLS` | backend | `true` whenever `SMTP_USER` or `SMTP_PASSWORD` is set, so the mail login is never sent unencrypted. (`.env.example` has `false`, for Mailpit.) |
 | `LOG_EMAIL_BODIES` | backend | `false`. When on, verification codes and reset links are written to the log. |

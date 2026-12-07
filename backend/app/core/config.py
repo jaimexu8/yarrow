@@ -93,6 +93,11 @@ class Settings(DatabaseSettings):
     SMTP_USER: str | None = None
     SMTP_PASSWORD: str | None = None
     SMTP_USE_TLS: bool = False
+    # Send through Resend's HTTPS API instead of SMTP. When set, it is used and
+    # the SMTP_* settings are ignored. For hosts that block outbound SMTP, such
+    # as Railway below its Pro plan. EMAIL_FROM must be on a domain verified
+    # with Resend.
+    RESEND_API_KEY: str = ""
     EMAIL_FROM: str = "Yarrow <no-reply@yarrow.local>"
     VERIFICATION_CODE_TTL_MINUTES: int = 15
     VERIFICATION_MAX_ATTEMPTS: int = 5

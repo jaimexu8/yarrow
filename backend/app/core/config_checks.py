@@ -72,14 +72,20 @@ def sender_problems(config: Settings) -> list[Problem]:
 
 
 def mail_problems(config: Settings) -> list[Problem]:
-    """Sign-up and password reset both depend on email reaching the user."""
+    """Sign-up and password reset both depend on email reaching the user.
+
+    Mail goes through Resend when RESEND_API_KEY is set; the SMTP settings are
+    then unused, so they are not checked. Otherwise SMTP_HOST is required.
+    """
     problems = []
+    if not is_blank(config.RESEND_API_KEY):
+        return [*log_body_problems(config), *sender_problems(config)]
     if is_blank(config.SMTP_HOST):
         problems.append(
             Problem(
                 "SMTP_HOST",
-                "is missing or empty (verification and password reset emails "
-                "would not be sent)",
+                "is missing or empty, and so is RESEND_API_KEY (verification "
+                "and password reset emails would not be sent)",
             )
         )
     elif normalize_hostname(config.SMTP_HOST) in DEVELOPMENT_SMTP_HOSTS:
@@ -103,16 +109,21 @@ def mail_problems(config: Settings) -> list[Problem]:
                 "mail server login would be sent unencrypted)",
             )
         )
+    problems += log_body_problems(config)
+    problems += sender_problems(config)
+    return problems
+
+
+def log_body_problems(config: Settings) -> list[Problem]:
     if config.LOG_EMAIL_BODIES:
-        problems.append(
+        return [
             Problem(
                 "LOG_EMAIL_BODIES",
                 "must be false (it writes verification codes and reset links "
                 "to the log)",
             )
-        )
-    problems += sender_problems(config)
-    return problems
+        ]
+    return []
 
 
 def parse_app_url(config: Settings) -> SplitResult | None:

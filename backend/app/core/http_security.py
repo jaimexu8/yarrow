@@ -12,13 +12,30 @@
   X-Forwarded-Proto header: set FORWARDED_ALLOW_IPS to the proxy's address
   (uvicorn reads it from the environment). Otherwise every request looks
   like http and would redirect forever.
+- The health check is the one path still answered over plain HTTP. Hosting
+  platforms (Railway, load balancers) probe the container directly, without
+  TLS or a forwarded scheme, and count a redirect as a failure. It carries no
+  credentials and reports only public facts (up or down, the mode, the
+  commit), so it gains nothing from HTTPS.
 """
 
 from fastapi import FastAPI, Request
 from starlette.middleware.httpsredirect import HTTPSRedirectMiddleware
+from starlette.types import Receive, Scope, Send
 
 AUTH_PATH_PREFIX = "/api/v1/auth"
+HEALTH_PATH = "/api/v1/health"
 HSTS_VALUE = "max-age=31536000; includeSubDomains"  # one year
+
+
+class HTTPSRedirectExceptHealthMiddleware(HTTPSRedirectMiddleware):
+    """Redirects plain HTTP to HTTPS, except the platform health check."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"] == HEALTH_PATH:
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
 
 
 def install_http_security(app: FastAPI, *, enforce_https: bool) -> None:
@@ -35,4 +52,4 @@ def install_http_security(app: FastAPI, *, enforce_https: bool) -> None:
 
     if enforce_https:
         # Added last, so it runs first and redirects before any other work.
-        app.add_middleware(HTTPSRedirectMiddleware)
+        app.add_middleware(HTTPSRedirectExceptHealthMiddleware)
