@@ -78,6 +78,7 @@ type ViewerState = {
   highlightRegionId: string | null;
   highlightQuery: string;
   highlightCellId: string | null;
+  setHighlightCellId: (cellId: string | null) => void;
   setHighlight: (
     regionId: string | null,
     query: string,
@@ -431,6 +432,7 @@ export function ViewerProvider({
       highlightRegionId,
       highlightQuery,
       highlightCellId,
+      setHighlightCellId,
       setHighlight,
       activeRegionId,
       setActiveRegionId,
@@ -477,6 +479,7 @@ export function ViewerProvider({
       highlightRegionId,
       highlightQuery,
       highlightCellId,
+      setHighlightCellId,
       setHighlight,
       activeRegionId,
       showBoundingBoxes,

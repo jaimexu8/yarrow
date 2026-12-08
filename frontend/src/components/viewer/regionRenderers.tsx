@@ -2,6 +2,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
 } from 'react';
@@ -205,19 +206,72 @@ function TableBlock({
   captioned: boolean;
   query?: string;
 }) {
-  const { highlightCellId } = useViewer();
+  const {
+    highlightCellId,
+    highlightRegionId,
+    setHighlightCellId,
+    scrollToPage,
+    mode,
+    setMode,
+  } = useViewer();
   const highlightedCell = useRef<HTMLTableCellElement | null>(null);
-  const showsHighlightedCell =
-    highlightCellId !== null &&
-    table.cells.some((cell) => cell.id === highlightCellId);
+  const lastClickedCellId = useRef<string | null>(null);
+  const highlightedCellNode =
+    highlightCellId !== null
+      ? (table.cells.find((cell) => cell.id === highlightCellId) ?? null)
+      : null;
+  const showsHighlightedCell = highlightedCellNode !== null;
 
   useEffect(() => {
     if (!showsHighlightedCell) return;
+    if (lastClickedCellId.current === highlightCellId) {
+      lastClickedCellId.current = null;
+      return;
+    }
+    if (
+      highlightRegionId === null &&
+      highlightedCellNode &&
+      highlightedCellNode.page_number !== table.first_page
+    ) {
+      return;
+    }
     const timer = window.setTimeout(() => {
       highlightedCell.current?.scrollIntoView({ block: 'center' });
     }, 50);
     return () => window.clearTimeout(timer);
-  }, [highlightCellId, showsHighlightedCell]);
+  }, [
+    highlightCellId,
+    highlightRegionId,
+    highlightedCellNode,
+    showsHighlightedCell,
+    table.first_page,
+  ]);
+
+  function selectCell(
+    event:
+      MouseEvent<HTMLTableCellElement> | KeyboardEvent<HTMLTableCellElement>,
+    cell: TableCellNode
+  ) {
+    event.stopPropagation();
+    lastClickedCellId.current = cell.id;
+    setHighlightCellId(cell.id);
+    scrollToPage(cell.page_number, 'original');
+    if (mode === 'extracted') {
+      setMode(
+        window.matchMedia?.('(min-width: 768px)').matches ? 'split' : 'original'
+      );
+    }
+    if (cell.id === highlightCellId) {
+      const selector = `[data-table-cell-id="${
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(cell.id)
+          : cell.id
+      }"]`;
+      window.document
+        .querySelector<HTMLElement>(selector)
+        ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
+  }
 
   const rows = new Map<number, TableCellNode[]>();
 
@@ -258,7 +312,18 @@ function TableBlock({
               key={cell.id}
               ref={highlighted ? highlightedCell : undefined}
               data-cell-id={cell.id}
+              data-page-number={cell.page_number}
+              tabIndex={0}
+              aria-selected={highlighted}
+              onClick={(event) => selectCell(event, cell)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  selectCell(event, cell);
+                }
+              }}
               className={cn(
+                'cursor-pointer transition-colors hover:bg-amber-50/60',
                 Cell === 'th' && 'bg-slate-50',
                 highlighted && 'ring-2 ring-amber-400 bg-amber-50 ring-inset'
               )}

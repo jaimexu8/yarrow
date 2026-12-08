@@ -55,7 +55,9 @@ export function FindInDocument() {
     setHits(nextHits);
 
     if (!term) {
-      setHighlight(null, '');
+      if (draftChanged) {
+        setHighlight(null, '');
+      }
       setActive(0);
       return;
     }
