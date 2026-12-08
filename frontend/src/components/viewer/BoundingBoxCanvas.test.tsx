@@ -7,11 +7,18 @@ import {
   screen,
 } from '@testing-library/react';
 import type { DocumentSummary } from '@/lib/documents';
-import type { DocumentTree, PageNode, RegionNode } from '@/lib/viewer';
+import type {
+  DocumentTree,
+  PageNode,
+  RegionNode,
+  TableCellNode,
+  TableNode,
+} from '@/lib/viewer';
 import { BoundingBoxCanvas } from './BoundingBoxCanvas';
 import { ViewerProvider, useViewer } from './ViewerContext';
 import { ViewerHeader } from './ViewerHeader';
 import { PageFrame } from './PageView';
+import { RegionBlock } from './regionRenderers';
 
 afterEach(cleanup);
 
@@ -513,5 +520,459 @@ describe('PageFrame and ResizeObserver layout scaling', () => {
     expect(box2.corners.bottomRight).toEqual({ x: 500, y: 800 });
 
     vi.unstubAllGlobals();
+  });
+});
+
+function makeTableCell(
+  id: string,
+  row: number,
+  col: number,
+  text: string,
+  bbox: { x0: number; y0: number; x1: number; y1: number },
+  page_number: number = 1,
+  region_table_id: string = 'rt-1'
+): TableCellNode {
+  return {
+    id,
+    row,
+    col,
+    row_span: 1,
+    col_span: 1,
+    text,
+    is_header: row === 0,
+    bbox,
+    page_number,
+    region_table_id,
+    confidence: 0.95,
+  };
+}
+
+function makeTableRegion(
+  id: string,
+  page_number: number,
+  region_table_id: string,
+  bbox: { x0: number; y0: number; x1: number; y1: number },
+  is_first_table_part: boolean
+): RegionNode {
+  return {
+    id,
+    page_number,
+    reading_order: 0,
+    region_type: 'table',
+    bbox,
+    confidence: 0.95,
+    text: null,
+    text_confidence: null,
+    table_id: 'table-1',
+    region_table_id,
+    is_first_table_part,
+    image_key: null,
+    caption: null,
+  };
+}
+
+describe('Table cell bounding boxes and highlighting (US-91)', () => {
+  it('draws an aligned bounding box for each table cell and scales with zoom and resize', () => {
+    const region = makeTableRegion(
+      'region-t1',
+      1,
+      'rt-1',
+      { x0: 100, y0: 200, x1: 700, y1: 600 },
+      true
+    );
+    const page = makePage(1, 1000, 2000, [region]);
+    const cells = [
+      makeTableCell('c-0-0', 0, 0, 'Metric', {
+        x0: 100,
+        y0: 200,
+        x1: 300,
+        y1: 300,
+      }),
+      makeTableCell('c-0-1', 0, 1, 'Value', {
+        x0: 300,
+        y0: 200,
+        x1: 700,
+        y1: 300,
+      }),
+      makeTableCell('c-1-0', 1, 0, 'Revenue', {
+        x0: 100,
+        y0: 300,
+        x1: 300,
+        y1: 600,
+      }),
+      makeTableCell('c-1-1', 1, 1, '4200', {
+        x0: 300,
+        y0: 300,
+        x1: 700,
+        y1: 600,
+      }),
+    ];
+    const table: TableNode = {
+      id: 'table-1',
+      title: null,
+      row_count: 2,
+      col_count: 2,
+      is_stitched: false,
+      has_spans: false,
+      first_page: 1,
+      last_page: 1,
+      parts: [
+        {
+          region_table_id: 'rt-1',
+          region_id: 'region-t1',
+          page_number: 1,
+          reading_order: 0,
+          row_start: 0,
+          row_end: 1,
+          col_start: 0,
+          col_end: 1,
+        },
+      ],
+      row_sources: [
+        { row: 0, page_number: 1 },
+        { row: 1, page_number: 1 },
+      ],
+      cells,
+    };
+    const tree: DocumentTree = {
+      ...makeTree(page),
+      tables: [table],
+      stats: {
+        ...makeTree(page).stats,
+        table_count: 1,
+      },
+    };
+
+    function Harness({ width, height }: { width: number; height: number }) {
+      return (
+        <ViewerProvider document={DOCUMENT} tree={tree} refresh={() => {}}>
+          <BoundingBoxCanvas
+            page={page}
+            pageNumber={1}
+            displayWidth={width}
+            displayHeight={height}
+          />
+        </ViewerProvider>
+      );
+    }
+
+    const { rerender } = render(<Harness width={500} height={1000} />);
+
+    // Every table cell has its own visible bounding box
+    for (const cell of cells) {
+      const overlay = document.querySelector(
+        `[data-table-cell-id="${cell.id}"]`
+      ) as HTMLElement | null;
+      expect(overlay).not.toBeNull();
+      expect(overlay!.className).toContain('border-sky-500/60');
+    }
+
+    const rev100 = parseBoxPixels(
+      document.querySelector('[data-table-cell-id="c-1-0"]') as HTMLElement
+    );
+    expect(rev100.left).toBe(50);
+    expect(rev100.top).toBe(150);
+    expect(rev100.width).toBe(100);
+    expect(rev100.height).toBe(150);
+
+    // Zoom in / resize doubles display size -> cell box doubles in place
+    rerender(<Harness width={1000} height={2000} />);
+    const rev200 = parseBoxPixels(
+      document.querySelector('[data-table-cell-id="c-1-0"]') as HTMLElement
+    );
+    expect(rev200.left).toBe(100);
+    expect(rev200.top).toBe(300);
+    expect(rev200.width).toBe(200);
+    expect(rev200.height).toBe(300);
+    expect(rev200.corners.bottomRight).toEqual({ x: 300, y: 600 });
+  });
+
+  it('highlights the matching cell on the original page when clicked in the extracted table', () => {
+    const region = makeTableRegion(
+      'region-t1',
+      1,
+      'rt-1',
+      { x0: 100, y0: 200, x1: 700, y1: 600 },
+      true
+    );
+    const page = makePage(1, 1000, 2000, [region]);
+    const cells = [
+      makeTableCell('c-0-0', 0, 0, 'Item', {
+        x0: 100,
+        y0: 200,
+        x1: 400,
+        y1: 400,
+      }),
+      makeTableCell('c-0-1', 0, 1, 'Cost', {
+        x0: 400,
+        y0: 200,
+        x1: 700,
+        y1: 400,
+      }),
+      makeTableCell('c-1-0', 1, 0, 'Widget', {
+        x0: 100,
+        y0: 400,
+        x1: 400,
+        y1: 600,
+      }),
+      makeTableCell('c-1-1', 1, 1, '$25', {
+        x0: 400,
+        y0: 400,
+        x1: 700,
+        y1: 600,
+      }),
+    ];
+    const table: TableNode = {
+      id: 'table-1',
+      title: null,
+      row_count: 2,
+      col_count: 2,
+      is_stitched: false,
+      has_spans: false,
+      first_page: 1,
+      last_page: 1,
+      parts: [
+        {
+          region_table_id: 'rt-1',
+          region_id: 'region-t1',
+          page_number: 1,
+          reading_order: 0,
+          row_start: 0,
+          row_end: 1,
+          col_start: 0,
+          col_end: 1,
+        },
+      ],
+      row_sources: [
+        { row: 0, page_number: 1 },
+        { row: 1, page_number: 1 },
+      ],
+      cells,
+    };
+    const tree: DocumentTree = {
+      ...makeTree(page),
+      tables: [table],
+      stats: { ...makeTree(page).stats, table_count: 1 },
+    };
+
+    render(
+      <ViewerProvider document={DOCUMENT} tree={tree} refresh={() => {}}>
+        <BoundingBoxCanvas
+          page={page}
+          pageNumber={1}
+          displayWidth={500}
+          displayHeight={1000}
+        />
+        <RegionBlock region={region} context={{ table, captioned: false }} />
+      </ViewerProvider>
+    );
+
+    const widgetCell = document.querySelector(
+      '[data-cell-id="c-1-0"]'
+    ) as HTMLElement;
+    const widgetOverlay = document.querySelector(
+      '[data-table-cell-id="c-1-0"]'
+    ) as HTMLElement;
+    const costOverlay = document.querySelector(
+      '[data-table-cell-id="c-1-1"]'
+    ) as HTMLElement;
+
+    expect(widgetOverlay.dataset.highlighted).toBe('false');
+
+    fireEvent.click(widgetCell);
+    expect(widgetOverlay.dataset.highlighted).toBe('true');
+    expect(widgetOverlay.className).toContain('border-amber-500');
+    expect(costOverlay.dataset.highlighted).toBe('false');
+
+    // Clicking another cell moves the highlight
+    const costCell = document.querySelector(
+      '[data-cell-id="c-1-1"]'
+    ) as HTMLElement;
+    fireEvent.click(costCell);
+    expect(widgetOverlay.dataset.highlighted).toBe('false');
+    expect(costOverlay.dataset.highlighted).toBe('true');
+  });
+
+  it('highlights the cell on the second page when clicking a second-page cell in a multi-page table', () => {
+    const regionP1 = makeTableRegion(
+      'region-p1',
+      1,
+      'rt-p1',
+      { x0: 100, y0: 1200, x1: 900, y1: 1800 },
+      true
+    );
+    const regionP2 = makeTableRegion(
+      'region-p2',
+      2,
+      'rt-p2',
+      { x0: 100, y0: 100, x1: 900, y1: 700 },
+      false
+    );
+    const page1 = makePage(1, 1000, 2000, [regionP1]);
+    const page2 = makePage(2, 1000, 2000, [regionP2]);
+
+    const cells = [
+      makeTableCell(
+        'p1-c0',
+        0,
+        0,
+        'Header',
+        { x0: 100, y0: 1200, x1: 500, y1: 1500 },
+        1,
+        'rt-p1'
+      ),
+      makeTableCell(
+        'p1-c1',
+        0,
+        1,
+        'Score',
+        { x0: 500, y0: 1200, x1: 900, y1: 1500 },
+        1,
+        'rt-p1'
+      ),
+      makeTableCell(
+        'p2-c0',
+        1,
+        0,
+        'Page Two Row',
+        { x0: 100, y0: 100, x1: 500, y1: 400 },
+        2,
+        'rt-p2'
+      ),
+      makeTableCell(
+        'p2-c1',
+        1,
+        1,
+        '99',
+        { x0: 500, y0: 100, x1: 900, y1: 400 },
+        2,
+        'rt-p2'
+      ),
+    ];
+    const table: TableNode = {
+      id: 'table-1',
+      title: null,
+      row_count: 2,
+      col_count: 2,
+      is_stitched: true,
+      has_spans: false,
+      first_page: 1,
+      last_page: 2,
+      parts: [
+        {
+          region_table_id: 'rt-p1',
+          region_id: 'region-p1',
+          page_number: 1,
+          reading_order: 0,
+          row_start: 0,
+          row_end: 0,
+          col_start: 0,
+          col_end: 1,
+        },
+        {
+          region_table_id: 'rt-p2',
+          region_id: 'region-p2',
+          page_number: 2,
+          reading_order: 1,
+          row_start: 1,
+          row_end: 1,
+          col_start: 0,
+          col_end: 1,
+        },
+      ],
+      row_sources: [
+        { row: 0, page_number: 1 },
+        { row: 1, page_number: 2 },
+      ],
+      cells,
+    };
+
+    const doc: DocumentSummary = {
+      ...DOCUMENT,
+      page_count: 2,
+    } as DocumentSummary;
+    const tree: DocumentTree = {
+      ...makeTree(page1),
+      document: doc,
+      pages_included: [1, 2],
+      pages: [page1, page2],
+      tables: [table],
+      stats: {
+        page_count: 2,
+        high_confidence_page_count: 2,
+        region_count: 2,
+        table_count: 1,
+        stitched_table_count: 1,
+        warning_count: 0,
+      },
+    };
+
+    function CurrentPageProbe() {
+      const { currentPage } = useViewer();
+      return <span data-testid="current-page">{currentPage}</span>;
+    }
+
+    render(
+      <ViewerProvider document={doc} tree={tree} refresh={() => {}}>
+        <CurrentPageProbe />
+        <div data-testid="page-1-canvas">
+          <BoundingBoxCanvas
+            page={page1}
+            pageNumber={1}
+            displayWidth={500}
+            displayHeight={1000}
+          />
+        </div>
+        <div data-testid="page-2-canvas">
+          <BoundingBoxCanvas
+            page={page2}
+            pageNumber={2}
+            displayWidth={500}
+            displayHeight={1000}
+          />
+        </div>
+        <RegionBlock region={regionP1} context={{ table, captioned: false }} />
+      </ViewerProvider>
+    );
+
+    const p1Canvas = screen.getByTestId('page-1-canvas');
+    const p2Canvas = screen.getByTestId('page-2-canvas');
+
+    // Page 1 only draws page-1 cells; page 2 only draws page-2 cells
+    expect(
+      p1Canvas.querySelector('[data-table-cell-id="p1-c0"]')
+    ).not.toBeNull();
+    expect(p1Canvas.querySelector('[data-table-cell-id="p2-c1"]')).toBeNull();
+    expect(
+      p2Canvas.querySelector('[data-table-cell-id="p2-c1"]')
+    ).not.toBeNull();
+    expect(p2Canvas.querySelector('[data-table-cell-id="p1-c0"]')).toBeNull();
+
+    // Click the second-page cell in the stitched extracted table (rendered under page 1)
+    const p2Cell = document.querySelector(
+      '[data-cell-id="p2-c1"]'
+    ) as HTMLElement;
+    fireEvent.click(p2Cell);
+
+    // Current page moves to page 2 (not reset to page 1 by RegionBlock)
+    expect(screen.getByTestId('current-page').textContent).toBe('2');
+
+    // Highlight appears on page 2 at the cell's exact scaled position
+    const p2Overlay = p2Canvas.querySelector(
+      '[data-table-cell-id="p2-c1"]'
+    ) as HTMLElement;
+    expect(p2Overlay.dataset.highlighted).toBe('true');
+    expect(p2Overlay.dataset.pageNumber).toBe('2');
+    const box = parseBoxPixels(p2Overlay);
+    expect(box.left).toBe(250);
+    expect(box.top).toBe(50);
+    expect(box.width).toBe(200);
+    expect(box.height).toBe(150);
+
+    // Page 1 cells remain unhighlighted
+    expect(
+      (p1Canvas.querySelector('[data-table-cell-id="p1-c0"]') as HTMLElement)
+        .dataset.highlighted
+    ).toBe('false');
   });
 });

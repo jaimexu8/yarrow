@@ -34,6 +34,7 @@ from app.pipeline.file_loaders.png_loader import PNGLoader
 from app.pipeline.orientation import OrientationCorrector
 from app.pipeline.quality_checker import QualityChecker
 from app.pipeline.reading_order import order_blocks
+from app.pipeline.table_cell_boxes import resolve_table_geometry, sanitize_box
 from app.pipeline.text_layer import Word, fill_pruned
 
 logger = logging.getLogger(__name__)
@@ -122,15 +123,6 @@ def iou(a: Box, b: Box) -> float:
     inter = inter_w * inter_h
     union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
     return inter / union if union > 0 else 0.0
-
-
-def _uniform_edges(lo: float, hi: float, count: int) -> list[float]:
-    """Generates the boundary coordinates for an evenly divided interval."""
-    if count <= 0:
-        return [lo, hi]
-
-    step = (hi - lo) / count
-    return [lo + index * step for index in range(count + 1)]
 
 
 def _positive_int(value: str | None) -> int:
@@ -500,40 +492,23 @@ class DocumentParser:
         table_box: Box | None,
         row_count: int,
         col_count: int,
+        *,
+        table_ocr_boxes: list[Box] = (),
+        page_ocr_boxes: list[Box] = (),
+        page_size: tuple[float | None, float | None] | None = None,
     ) -> Iterator[CellBBoxPair]:
-        """Pair every cell with its bounding box."""
-
-        # Prefer explicit cell boxes when there is one for every cell.
-        if len(cell_boxes) == len(cells) and all(box is not None for box in cell_boxes):
-            yield from zip(cells, cell_boxes)
-            return
-
-        # Cannot derive geometry without a table bbox.
-        if table_box is None:
-            for cell in cells:
-                yield cell, None
-            return
-
-        x_edges = _uniform_edges(
-            table_box[0],
-            table_box[2],
-            col_count,
+        """Pair every cell with its resolved bounding box."""
+        _, pairs = resolve_table_geometry(
+            cells=cells,
+            cell_boxes=cell_boxes,
+            table_box=table_box,
+            row_count=row_count,
+            col_count=col_count,
+            table_ocr_boxes=table_ocr_boxes,
+            page_ocr_boxes=page_ocr_boxes,
+            page_size=page_size,
         )
-        y_edges = _uniform_edges(
-            table_box[1],
-            table_box[3],
-            row_count,
-        )
-
-        for cell in cells:
-            box: Box = (
-                x_edges[cell["col_idx"]],
-                y_edges[cell["row_idx"]],
-                x_edges[cell["col_idx"] + cell["col_span"]],
-                y_edges[cell["row_idx"] + cell["row_span"]],
-            )
-
-            yield cell, box
+        yield from pairs
 
     def _build_table(
         self,
@@ -575,41 +550,45 @@ class DocumentParser:
             )
             region_tables.append(region_table)
 
-            cells_have_boxes = len(part["cell_boxes"]) == len(part["cells"]) and all(
-                box is not None for box in part["cell_boxes"]
-            )
-
             # The words the table's OCR read, as (recognition score, box) pairs
             table_ocr = part.get("table_ocr") or {}
+            table_ocr_boxes = [
+                clean
+                for raw in (table_ocr.get("rec_boxes") or [])
+                if (clean := sanitize_box(raw)) is not None
+            ]
             ocr_words = [
-                (float(score), box)
-                for score, box in zip(
+                (float(score), clean)
+                for score, raw_box in zip(
                     table_ocr.get("rec_scores") or [], table_ocr.get("rec_boxes") or []
                 )
-                if score is not None
-                and isinstance(box, (list, tuple))
-                and len(box) == 4
+                if score is not None and (clean := sanitize_box(raw_box)) is not None
             ]
 
-            # Constructs the table cells of the corresponding region table
-            for cell, bbox in self._get_cell_bbox_pair(
+            derived_table_box, cell_pairs = resolve_table_geometry(
                 cells=part["cells"],
                 cell_boxes=part["cell_boxes"],
                 table_box=part.get("bbox"),
                 row_count=part["row_count"],
                 col_count=part["col_count"],
-            ):
+                table_ocr_boxes=table_ocr_boxes,
+                page_ocr_boxes=part.get("page_ocr_boxes") or (),
+                page_size=part.get("page_size"),
+            )
+
+            region = part["region"]
+            if part.get("bbox") is None and derived_table_box is not None:
+                region.x0, region.y0, region.x1, region.y1 = derived_table_box
+
+            # Constructs the table cells of the corresponding region table
+            for cell, bbox in cell_pairs:
                 # Mean recognition score of the words whose centre lies in the cell
-                cell_scores = (
-                    [
-                        score
-                        for score, box in ocr_words
-                        if bbox[0] <= (box[0] + box[2]) / 2 <= bbox[2]
-                        and bbox[1] <= (box[1] + box[3]) / 2 <= bbox[3]
-                    ]
-                    if cells_have_boxes and bbox
-                    else []
-                )
+                cell_scores = [
+                    score
+                    for score, box in ocr_words
+                    if bbox[0] <= (box[0] + box[2]) / 2 <= bbox[2]
+                    and bbox[1] <= (box[1] + box[3]) / 2 <= bbox[3]
+                ]
 
                 table_cell = TableCell(
                     id=uuid.uuid4(),
@@ -619,10 +598,10 @@ class DocumentParser:
                     row_span=cell["row_span"],
                     col_span=cell["col_span"],
                     text_content=cell["text"],
-                    x0=bbox[0] if bbox else 0,
-                    y0=bbox[1] if bbox else 0,
-                    x1=bbox[2] if bbox else 0,
-                    y1=bbox[3] if bbox else 0,
+                    x0=bbox[0],
+                    y0=bbox[1],
+                    x1=bbox[2],
+                    y1=bbox[3],
                     is_header=cell["is_header"],
                     confidence=sum(cell_scores) / len(cell_scores)
                     if cell_scores
@@ -785,19 +764,31 @@ class DocumentParser:
 
             if label in TABLE_LABELS:
                 parser = _TableHtmlParser()
-                parser.feed(content)
+                parser.feed(content or "")
                 parser.close()
 
                 cell_boxes: list[Box | None] = [
-                    (
-                        float(box[0]),
-                        float(box[1]),
-                        float(box[2]),
-                        float(box[3]),
-                    )
+                    clean
                     for box in (table_result or {}).get("cell_box_list", [])
-                    if isinstance(box, (list, tuple)) and len(box) == 4
+                    if (clean := sanitize_box(box)) is not None
                 ]
+                overall_ocr = page_data.get("overall_ocr_res") or {}
+                page_ocr_boxes: list[Box] = [
+                    clean
+                    for box in (overall_ocr.get("rec_boxes") or [])
+                    if (clean := sanitize_box(box)) is not None
+                ]
+                if not page_ocr_boxes and self.text_layer_words:
+                    page_ocr_boxes = [
+                        clean
+                        for word in self.text_layer_words
+                        if (
+                            clean := sanitize_box(
+                                (word.x0, word.y0, word.x1, word.y1)
+                            )
+                        )
+                        is not None
+                    ]
 
                 region_tables_data.append(
                     {
@@ -812,6 +803,8 @@ class DocumentParser:
                         "cell_boxes": cell_boxes,
                         # The OCR's reading of the table's text, to score each cell by
                         "table_ocr": (table_result or {}).get("table_ocr_pred") or {},
+                        "page_ocr_boxes": page_ocr_boxes,
+                        "page_size": (page_data.get("width"), page_data.get("height")),
                         "row_count": max(
                             (
                                 cell["row_idx"] + cell["row_span"]
