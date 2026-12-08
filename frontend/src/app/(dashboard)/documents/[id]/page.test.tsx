@@ -48,14 +48,32 @@ vi.mock('@/components/viewer/TableOperationsMenu', () => ({
 vi.mock('@/components/viewer/ExportMenu', () => ({
   ExportMenu: () => null,
 }));
+vi.mock('@/components/viewer/NotesPanel', () => ({
+  NotesPanel: () => null,
+}));
+vi.mock('@/components/viewer/ThumbnailSidebar', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@/components/viewer/ThumbnailSidebar')
+    >();
+  return { ...actual, ThumbnailSidebar: () => null };
+});
+vi.mock('@/lib/documentSearch', () => ({
+  findInDocument: vi.fn().mockResolvedValue([]),
+}));
 
 import DocumentViewerPage from './page';
 import { getDocumentTree } from '@/lib/viewer';
 
-const scrollIntoView = vi.fn();
+const { scrollElementInViewerPane } = vi.hoisted(() => ({
+  scrollElementInViewerPane: vi.fn(),
+}));
+
+vi.mock('@/lib/viewerScroll', () => ({
+  scrollElementInViewerPane,
+}));
 
 beforeAll(() => {
-  Element.prototype.scrollIntoView = scrollIntoView;
   window.matchMedia = vi.fn().mockReturnValue({
     matches: true,
     addEventListener: vi.fn(),
@@ -206,9 +224,8 @@ it('highlights and scrolls to the cell named by ?cell=', async () => {
   }
 
   await waitFor(() => {
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+    expect(scrollElementInViewerPane).toHaveBeenCalledWith(matched, 'center');
   });
-  expect(scrollIntoView.mock.contexts).toContain(matched);
 });
 
 it('highlights a matched header cell over its header background', async () => {

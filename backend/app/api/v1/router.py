@@ -5,6 +5,7 @@ from app.api.v1.endpoints import (
     announcements,
     auth,
     bulk_export,
+    document_search,
     documents,
     folders,
     health,
@@ -36,6 +37,9 @@ api_router.include_router(bulk_export.router, prefix="/documents", tags=["export
 api_router.include_router(tables.router, prefix="/documents", tags=["tables"])
 api_router.include_router(regions.router, prefix="/documents", tags=["regions"])
 api_router.include_router(search.router, prefix="/search", tags=["search"])
+api_router.include_router(
+    document_search.router, prefix="/documents", tags=["document-search"]
+)
 api_router.include_router(
     saved_searches.router, prefix="/saved-searches", tags=["saved-searches"]
 )

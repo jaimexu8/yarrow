@@ -11,6 +11,7 @@ import {
   isTypingTarget,
   shortcutFor,
 } from '@/lib/viewerShortcuts';
+import { scrollElementInViewerPane } from '@/lib/viewerScroll';
 import { useViewer } from './ViewerContext';
 
 type Direction = 1 | -1;
@@ -67,7 +68,7 @@ function scrollRegionIntoView(regionId: string) {
       `[data-region-id="${CSS.escape(regionId)}"]`
     )
   )) {
-    if (element.offsetParent) element.scrollIntoView({ block: 'center' });
+    if (element.offsetParent) scrollElementInViewerPane(element, 'center');
   }
 }
 
