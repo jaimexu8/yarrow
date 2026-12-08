@@ -21,7 +21,13 @@ vi.mock('@/lib/corrections', () => ({
   correctionErrorDetail: () => null,
 }));
 
-const scrollIntoView = vi.fn();
+const { scrollElementInViewerPane } = vi.hoisted(() => ({
+  scrollElementInViewerPane: vi.fn(),
+}));
+
+vi.mock('@/lib/viewerScroll', () => ({
+  scrollElementInViewerPane,
+}));
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = vi.fn(function (
@@ -38,12 +44,11 @@ beforeAll(() => {
       return this.closest('[hidden]') ? null : this.parentElement;
     },
   });
-  HTMLElement.prototype.scrollIntoView = scrollIntoView;
 });
 
 afterEach(() => {
   cleanup();
-  scrollIntoView.mockClear();
+  scrollElementInViewerPane.mockClear();
   localStorage.clear();
 });
 
@@ -144,7 +149,7 @@ function Layout() {
       >
         Activate clear region
       </button>
-      <div data-testid="regions">
+      <div data-viewer-scroll data-testid="regions">
         {viewer.tree?.pages
           .flatMap((item) => item.regions)
           .map((item) => (
@@ -303,9 +308,8 @@ describe('low-confidence navigation', () => {
       .getByTestId('regions')
       .querySelector('[data-region-id="p1-low"]');
     expect(visible).not.toBeNull();
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
-    expect(scrollIntoView.mock.contexts[0]).toBe(visible);
+    expect(scrollElementInViewerPane).toHaveBeenCalledTimes(1);
+    expect(scrollElementInViewerPane).toHaveBeenCalledWith(visible, 'center');
     hiddenPane.remove();
   });
 

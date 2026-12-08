@@ -12,6 +12,7 @@ import {
   type MergeCandidates,
 } from '@/lib/tableOperations';
 import type { DocumentTree, PageNode, TableNode } from '@/lib/viewer';
+import { scrollElementInViewerPane } from '@/lib/viewerScroll';
 import { PageErrorBanner } from './PageErrorBanner';
 import { PageHeader } from './PageHeader';
 import { RegionFilterPills } from './RegionFilter';
@@ -313,12 +314,10 @@ export function ExtractedContentList() {
       return;
     }
     const timer = window.setTimeout(() => {
-      window.document
-        .getElementById(`region-${highlightRegionId}`)
-        ?.scrollIntoView({
-          block: 'center',
-          behavior: 'smooth',
-        });
+      const element = window.document.getElementById(
+        `region-${highlightRegionId}`
+      );
+      if (element) scrollElementInViewerPane(element, 'center');
     }, 50);
     return () => window.clearTimeout(timer);
   }, [tree, highlightRegionId, highlightQuery, highlightCellId, scrollToPage]);

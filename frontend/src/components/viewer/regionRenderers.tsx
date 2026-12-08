@@ -16,6 +16,7 @@ import {
   type TableCellNode,
   type TableNode,
 } from '@/lib/viewer';
+import { scrollElementInViewerPane } from '@/lib/viewerScroll';
 import { useViewer } from './ViewerContext';
 import { InlineRegionEditor } from './InlineRegionEditor';
 import { CorrectionDiffModal } from './CorrectionDiffModal';
@@ -236,7 +237,9 @@ function TableBlock({
       return;
     }
     const timer = window.setTimeout(() => {
-      highlightedCell.current?.scrollIntoView({ block: 'center' });
+      if (highlightedCell.current) {
+        scrollElementInViewerPane(highlightedCell.current, 'center');
+      }
     }, 50);
     return () => window.clearTimeout(timer);
   }, [
@@ -267,9 +270,8 @@ function TableBlock({
           ? CSS.escape(cell.id)
           : cell.id
       }"]`;
-      window.document
-        .querySelector<HTMLElement>(selector)
-        ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      const element = window.document.querySelector<HTMLElement>(selector);
+      if (element) scrollElementInViewerPane(element, 'center');
     }
   }
 

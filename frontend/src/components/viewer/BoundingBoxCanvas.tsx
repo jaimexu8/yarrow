@@ -4,6 +4,7 @@ import type { PageOverlayInfo } from './PageView';
 import { isPageArtifact, isRegionFilterMatch } from './regionRenderers';
 import { cn } from '@/lib/cn';
 import { isLowConfidence, type BBox } from '@/lib/viewer';
+import { scrollElementInViewerPane } from '@/lib/viewerScroll';
 
 function hasPositiveBBox(bbox: BBox | null | undefined): bbox is BBox {
   return Boolean(bbox && bbox.x1 > bbox.x0 && bbox.y1 > bbox.y0);
@@ -51,10 +52,9 @@ export function BoundingBoxCanvas({
 
   useEffect(() => {
     if (!hasHighlightedCell) return;
-    highlightedCellRef.current?.scrollIntoView?.({
-      block: 'nearest',
-      inline: 'nearest',
-    });
+    if (highlightedCellRef.current) {
+      scrollElementInViewerPane(highlightedCellRef.current, 'center');
+    }
   }, [highlightCellId, hasHighlightedCell]);
 
   if (

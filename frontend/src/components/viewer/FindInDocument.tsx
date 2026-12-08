@@ -68,34 +68,43 @@ export function FindInDocument() {
     }
 
     let cancelled = false;
-    findInDocument(document.id, term).then((nextHits) => {
-      if (cancelled) return;
-      setHits(nextHits);
+    findInDocument(document.id, term)
+      .then((nextHits) => {
+        if (cancelled) return;
+        setHits(nextHits);
 
-      if (nextHits.length === 0) {
-        // Keep the current page: clear the region highlight but do not scroll.
-        setHighlight(null, term);
+        if (nextHits.length === 0) {
+          // Keep the current page. Only clear a prior find highlight when the
+          // query itself changed; leave URL/deep-link highlights alone.
+          if (draftChanged) {
+            setHighlight(null, term);
+          }
+          setActive(0);
+          return;
+        }
+
+        const keep = nextHits.findIndex(
+          (hit) => hit.regionId === highlightRef.current.regionId
+        );
+        const index = !draftChanged && keep >= 0 ? keep : 0;
+        setActive(index);
+        const regionId = nextHits[index].regionId;
+        setHighlight(
+          regionId,
+          term,
+          regionId === highlightRef.current.regionId
+            ? highlightRef.current.cellId
+            : null
+        );
+        if (mode === 'original') {
+          showExtracted(setMode);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setHits([]);
         setActive(0);
-        return;
-      }
-
-      const keep = nextHits.findIndex(
-        (hit) => hit.regionId === highlightRef.current.regionId
-      );
-      const index = !draftChanged && keep >= 0 ? keep : 0;
-      setActive(index);
-      const regionId = nextHits[index].regionId;
-      setHighlight(
-        regionId,
-        term,
-        regionId === highlightRef.current.regionId
-          ? highlightRef.current.cellId
-          : null
-      );
-      if (mode === 'original') {
-        showExtracted(setMode);
-      }
-    });
+      });
 
     return () => {
       cancelled = true;
