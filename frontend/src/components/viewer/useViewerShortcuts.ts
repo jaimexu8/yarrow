@@ -81,6 +81,8 @@ export function useViewerShortcuts(): string {
     setActiveRegionId,
     showBoundingBoxes,
     setShowBoundingBoxes,
+    showArtifacts,
+    setShowArtifacts,
     thumbnailsOpen,
     toggleThumbnails,
     shortcutsHelpOpen,
@@ -151,6 +153,14 @@ export function useViewerShortcuts(): string {
         setShowBoundingBoxes(!showBoundingBoxes);
         setAnnouncement(
           showBoundingBoxes ? 'Bounding boxes hidden' : 'Bounding boxes shown'
+        );
+        break;
+      case 'toggleArtifacts':
+        setShowArtifacts(!showArtifacts);
+        setAnnouncement(
+          showArtifacts
+            ? 'Headers, footers, and page numbers hidden'
+            : 'Headers, footers, and page numbers shown'
         );
         break;
       case 'toggleThumbnails':

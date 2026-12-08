@@ -97,6 +97,15 @@ REGION_TYPE_MAP = {
     "header": "header",
 }
 
+# OCR often emits empty footer/number boxes; those stay paragraphs. When they
+# carry text, store the specific type so US-88 can mark repeated ones.
+ARTIFACT_TYPE_ON_TEXT = {
+    "footer": "footer",
+    "number": "page_number",
+    "page_number": "page_number",
+}
+PRESERVE_TYPE_ON_TEXT = frozenset({"header", *ARTIFACT_TYPE_ON_TEXT})
+
 
 def iou(a: Box, b: Box) -> float:
     """Compute the Intersection over Union (IoU) of two bounding boxes.
@@ -848,7 +857,11 @@ class DocumentParser:
                     )
 
             elif label not in IMAGE_LABELS and content:
-                regions[-1].region_type = "paragraph"
+                label_key = str(label).lower() if label else ""
+                if label_key in ARTIFACT_TYPE_ON_TEXT:
+                    regions[-1].region_type = ARTIFACT_TYPE_ON_TEXT[label_key]
+                elif label_key not in PRESERVE_TYPE_ON_TEXT:
+                    regions[-1].region_type = "paragraph"
                 regions.append(
                     RegionText(
                         id=uuid.uuid4(),

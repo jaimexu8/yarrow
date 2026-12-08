@@ -37,7 +37,7 @@ const TABLE_LABELS = new Set(['table']);
 const TABLE_CAPTION_LABELS = new Set(['table_title', 'table_caption']);
 const FIGURE_LABELS = new Set(['image', 'figure', 'chart', 'seal']);
 const FORMULA_LABELS = new Set(['formula', 'equation']);
-const ARTIFACT_LABELS = new Set(['header', 'footer', 'number', 'page_number']);
+const ARTIFACT_LABELS = new Set(['footer', 'number', 'page_number']);
 
 export type RegionKind =
   | 'heading'
@@ -48,14 +48,19 @@ export type RegionKind =
   | 'formula'
   | 'artifact';
 
+export function isPageArtifact(region: RegionNode): boolean {
+  if (region.is_artifact) return true;
+  return ARTIFACT_LABELS.has(region.region_type ?? '');
+}
+
 export function regionKind(region: RegionNode): RegionKind {
   const label = region.region_type ?? '';
   if (TABLE_LABELS.has(label)) return 'table';
   if (TABLE_CAPTION_LABELS.has(label)) return 'caption';
   if (FIGURE_LABELS.has(label)) return 'figure';
   if (FORMULA_LABELS.has(label)) return 'formula';
-  if (ARTIFACT_LABELS.has(label)) return 'artifact';
-  if (label in HEADING_LEVELS) return 'heading';
+  if (isPageArtifact(region)) return 'artifact';
+  if (label in HEADING_LEVELS || label === 'header') return 'heading';
   return 'paragraph';
 }
 

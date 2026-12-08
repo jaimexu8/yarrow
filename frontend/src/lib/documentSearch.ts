@@ -1,5 +1,11 @@
 import type { DocumentTree, RegionNode, TableNode } from './viewer';
 
+function isPageArtifact(region: RegionNode): boolean {
+  if (region.is_artifact) return true;
+  const label = region.region_type ?? '';
+  return label === 'footer' || label === 'number' || label === 'page_number';
+}
+
 export type DocumentHit = {
   regionId: string;
   pageNumber: number;
@@ -57,6 +63,7 @@ export function findInDocument(
       (a, b) => a.reading_order - b.reading_order
     );
     for (const region of regions) {
+      if (isPageArtifact(region)) continue;
       if (regionMatches(region, tree.tables, term)) {
         hits.push({ regionId: region.id, pageNumber: region.page_number });
       }

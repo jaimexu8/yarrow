@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
+  FormInput,
   Keyboard,
   PanelLeftClose,
   PanelLeftOpen,
@@ -155,6 +156,34 @@ function BoundingBoxToggle() {
   );
 }
 
+function ArtifactsToggle() {
+  const { showArtifacts, setShowArtifacts } = useViewer();
+  return (
+    <button
+      type="button"
+      className={ICON_BUTTON}
+      onClick={() => setShowArtifacts(!showArtifacts)}
+      title={
+        showArtifacts
+          ? 'Hide headers, footers, and page numbers'
+          : 'Show headers, footers, and page numbers'
+      }
+      aria-pressed={showArtifacts}
+      aria-keyshortcuts="A"
+    >
+      <FormInput
+        aria-hidden="true"
+        className={cn('size-4', showArtifacts ? 'text-slate-900' : undefined)}
+      />
+      <span className="sr-only">
+        {showArtifacts
+          ? 'Hide headers, footers, and page numbers'
+          : 'Show headers, footers, and page numbers'}
+      </span>
+    </button>
+  );
+}
+
 function ShortcutsHelpButton() {
   const { setShortcutsHelpOpen } = useViewer();
   return (
@@ -202,6 +231,7 @@ export function ViewerHeader({ actions }: { actions?: ReactNode }) {
       <ZoomControls />
       <div className="flex items-center gap-1 border-l border-slate-200 pl-4">
         <BoundingBoxToggle />
+        <ArtifactsToggle />
         <ShortcutsHelpButton />
         <button
           type="button"

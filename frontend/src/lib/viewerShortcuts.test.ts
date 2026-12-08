@@ -43,6 +43,8 @@ describe('shortcutFor', () => {
     ['N', 'previousLowConfidence'],
     ['b', 'toggleBoundingBoxes'],
     ['B', 'toggleBoundingBoxes'],
+    ['a', 'toggleArtifacts'],
+    ['A', 'toggleArtifacts'],
     ['t', 'toggleThumbnails'],
     ['T', 'toggleThumbnails'],
     ['?', 'showHelp'],
@@ -59,7 +61,7 @@ describe('shortcutFor', () => {
   });
 
   it('ignores keys that are not shortcuts', () => {
-    for (const key of ['a', 'ArrowUp', 'Enter', ' ', 'Escape', '/']) {
+    for (const key of ['ArrowUp', 'Enter', ' ', 'Escape', '/']) {
       expect(shortcutFor(keydown(key))).toBeNull();
     }
   });

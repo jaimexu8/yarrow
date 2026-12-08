@@ -251,6 +251,7 @@ async def load_document_tree(
                 original_text=text.original_text
                 if text is not None and text.original_text is not None
                 else None,
+                is_artifact=bool(region.is_artifact),
                 table_id=part.table_id if part is not None else None,
                 region_table_id=part.id if part is not None else None,
                 is_first_table_part=part is not None and part.id in first_part_ids,

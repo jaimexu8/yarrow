@@ -44,6 +44,7 @@ from app.pipeline.document_parser import (
     PageEvent,
     page_error_code,
 )
+from app.pipeline.page_artifacts import apply_page_artifacts
 from app.pipeline.text_layer import (
     Word,
     deserialize_words,
@@ -1197,6 +1198,10 @@ def finalize_document(job_id: str):
             split_at_gaps(session, table)
         if job.merge_consecutive_tables:
             _stitch_document_tables(session, document.id)
+
+        # Repeated headers/footers/page numbers need every page present, so
+        # this runs after stitching and strips matching footer rows from tables.
+        apply_page_artifacts(session, document.id)
 
         # Derive the document's status from all of its page rows.
         page_states = session.execute(

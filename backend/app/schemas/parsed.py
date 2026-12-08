@@ -28,21 +28,29 @@ class WarningNode(StrictModel):
 class RegionNode(StrictModel):
     """One extracted block, in reading order within its page."""
 
-    id: UUID                                            # Region.id
-    page_number: int                                    # Region.page.page_number
-    reading_order: int                                  # Region.reading_order
-    region_type: Literal["header", "paragraph", "figure", "table"] | None = None  # Region.region_type
-    bbox: BBox                                          # x0, y0, x1, y1
-    confidence: float | None = None                     # The confidence of the Region
-    text_confidence: float | None = None                # The confidence of RegionText
-    text: str | None = None                             # RegionText.text_content. None for tables and figures
-    is_edited: bool = False                             # True once text was manually corrected
-    original_text: str | None = None                    # The raw OCR output, sent only for edited regions
-    table_id: UUID | None = None                        # Set when the region is part of a table
-    region_table_id: UUID | None = None                 #  Set when the region corresponds to a region table
-    is_first_table_part: bool = False                   # True if this region is the first region of a table
-    image_key: str | None = None                        # Key to the image of this region, if available
-    caption: str | None = None                          # Caption text for this region, if available
+    id: UUID  # Region.id
+    page_number: int  # Region.page.page_number
+    reading_order: int  # Region.reading_order
+    region_type: (
+        Literal["header", "paragraph", "figure", "table", "footer", "page_number"]
+        | None
+    ) = None  # Region.region_type
+    bbox: BBox  # x0, y0, x1, y1
+    confidence: float | None = None  # The confidence of the Region
+    text_confidence: float | None = None  # The confidence of RegionText
+    text: str | None = None  # RegionText.text_content. None for tables and figures
+    is_edited: bool = False  # True once text was manually corrected
+    original_text: str | None = None  # The raw OCR output, sent only for edited regions
+    is_artifact: bool = False  # Repeated header/footer/page number (US-88)
+    table_id: UUID | None = None  # Set when the region is part of a table
+    region_table_id: UUID | None = (
+        None  #  Set when the region corresponds to a region table
+    )
+    is_first_table_part: bool = (
+        False  # True if this region is the first region of a table
+    )
+    image_key: str | None = None  # Key to the image of this region, if available
+    caption: str | None = None  # Caption text for this region, if available
 
 
 class PageNode(StrictModel):
@@ -82,6 +90,8 @@ class DocumentTree(StrictModel):
     document: DocumentOut
     pages_included: list[int] = Field(default_factory=list)
     pages: list[PageNode] = Field(default_factory=list)
-    can_edit: bool = False                              # Whether the caller may correct text or edit tables
-    tables: list[TableNode] = Field(default_factory=list)  # Always document-scoped, even under a page filter
+    can_edit: bool = False  # Whether the caller may correct text or edit tables
+    tables: list[TableNode] = Field(
+        default_factory=list
+    )  # Always document-scoped, even under a page filter
     stats: DocumentStats
