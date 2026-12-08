@@ -1263,3 +1263,47 @@ class TestTableCellSearch:
         by_id = {cell["id"]: cell for cell in table["cells"]}
         assert set(by_id) == {str(cell) for cell in part["cells"].values()}
         assert by_id[cell_id]["text"] == "quarterly cost"
+
+
+class TestPageArtifactExclusion:
+    async def test_artifact_regions_are_excluded_from_search(
+        self, client, auth_headers, fake_storage, fake_queue, db_session
+    ):
+        document_id = await _upload(client, auth_headers, "artifacts.pdf")
+        page = await _page(db_session, document_id, 1)
+        artifact = Region(
+            id=uuid.uuid4(),
+            page_id=page.id,
+            reading_order=0,
+            region_type="header",
+            is_artifact=True,
+        )
+        body = Region(
+            id=uuid.uuid4(),
+            page_id=page.id,
+            reading_order=1,
+            region_type="paragraph",
+            is_artifact=False,
+        )
+        db_session.add_all(
+            [
+                artifact,
+                RegionText(region_id=artifact.id, text_content="Acme confidential"),
+                body,
+                RegionText(region_id=body.id, text_content="quarterly summary body"),
+            ]
+        )
+        document = await db_session.get(Document, document_id)
+        document.status = "completed"
+        document.page_count = 1
+        await db_session.flush()
+
+        response = await client.get(SEARCH, params={"q": "Acme"}, headers=auth_headers)
+        assert response.status_code == 200
+        assert response.json() == []
+
+        response = await client.get(
+            SEARCH, params={"q": "quarterly"}, headers=auth_headers
+        )
+        assert response.status_code == 200
+        assert [hit["id"] for hit in response.json()] == [str(document_id)]

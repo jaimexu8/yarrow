@@ -31,6 +31,9 @@ export type RegionNode = {
   is_edited?: boolean;
   original_text?: string | null;
 
+  // Repeated header, footer, or page number excluded from export/search by default
+  is_artifact?: boolean;
+
   text_confidence: number | null;
   table_id: string | null;
   region_table_id: string | null;

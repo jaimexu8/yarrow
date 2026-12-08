@@ -1,6 +1,6 @@
 import { useViewer } from './ViewerContext';
 import type { PageOverlayInfo } from './PageView';
-import { isRegionFilterMatch } from './regionRenderers';
+import { isPageArtifact, isRegionFilterMatch } from './regionRenderers';
 import { cn } from '@/lib/cn';
 import { isLowConfidence } from '@/lib/viewer';
 
@@ -9,8 +9,13 @@ export function BoundingBoxCanvas({
   displayWidth,
   displayHeight,
 }: PageOverlayInfo) {
-  const { activeRegionId, setActiveRegionId, regionFilter, showLowConfidence } =
-    useViewer();
+  const {
+    activeRegionId,
+    setActiveRegionId,
+    regionFilter,
+    showLowConfidence,
+    showArtifacts,
+  } = useViewer();
 
   if (
     !page ||
@@ -28,6 +33,7 @@ export function BoundingBoxCanvas({
     <div className="absolute inset-0 z-10 overflow-hidden pointer-events-none">
       {page.regions.map((region) => {
         if (!region.bbox) return null;
+        if (!showArtifacts && isPageArtifact(region)) return null;
         const [x0, y0, x1, y1] = [
           region.bbox.x0,
           region.bbox.y0,

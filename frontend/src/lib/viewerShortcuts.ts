@@ -4,6 +4,7 @@ export type ViewerShortcutAction =
   | 'nextLowConfidence'
   | 'previousLowConfidence'
   | 'toggleBoundingBoxes'
+  | 'toggleArtifacts'
   | 'toggleThumbnails'
   | 'showHelp';
 
@@ -44,6 +45,12 @@ export const VIEWER_SHORTCUTS: readonly ViewerShortcut[] = [
     keys: ['b'],
     label: 'B',
     description: 'Show or hide bounding boxes',
+  },
+  {
+    action: 'toggleArtifacts',
+    keys: ['a'],
+    label: 'A',
+    description: 'Show or hide headers, footers, and page numbers',
   },
   {
     action: 'toggleThumbnails',

@@ -112,7 +112,10 @@ class _Renderer:
     # --- shared traversal ---------------------------------------------------
 
     def _visible(self, page: PageNode) -> list[RegionNode]:
-        return sorted(page.regions, key=lambda r: r.reading_order)
+        regions = sorted(page.regions, key=lambda r: r.reading_order)
+        if self.options.include_artifacts:
+            return regions
+        return [region for region in regions if not _is_page_artifact(region)]
 
     def _table_for(self, region: RegionNode) -> TableNode | None:
         """The table to emit here, or None if this region is a continuation"""
@@ -158,6 +161,10 @@ class _Renderer:
                 continue
 
             if not text:
+                continue
+
+            if _is_page_artifact(region):
+                blocks.append(f"_{text}_")
                 continue
 
             level = HEADING_LEVELS.get(label)
@@ -235,6 +242,10 @@ class _Renderer:
                 if not text:
                     continue
 
+                if _is_page_artifact(region):
+                    blocks.append(text)
+                    continue
+
                 level = HEADING_LEVELS.get(label)
                 if level is not None:
                     rule = "=" if level == 1 else "-"
@@ -250,6 +261,10 @@ class _Renderer:
 
 
 # --- helpers ----------------------------------------------------------------
+
+
+def _is_page_artifact(region: RegionNode) -> bool:
+    return bool(region.is_artifact)
 
 
 def _clean(text: str | None) -> str:

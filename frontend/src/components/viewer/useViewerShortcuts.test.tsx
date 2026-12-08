@@ -407,6 +407,7 @@ describe('help modal', () => {
       ['N'],
       ['Shift+N'],
       ['B'],
+      ['A'],
       ['T'],
       ['?'],
     ]);

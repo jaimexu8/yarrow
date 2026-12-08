@@ -15,7 +15,7 @@ import type { DocumentTree, PageNode, TableNode } from '@/lib/viewer';
 import { PageErrorBanner } from './PageErrorBanner';
 import { PageHeader } from './PageHeader';
 import { RegionFilterPills } from './RegionFilter';
-import { RegionBlock, regionKind } from './regionRenderers';
+import { isPageArtifact, RegionBlock, regionKind } from './regionRenderers';
 import { usePageTracking, useViewer } from './ViewerContext';
 
 /**
@@ -192,10 +192,15 @@ function PageContent({
   regions: PageNode['regions'];
   placements: Map<string, TableNode>;
 }) {
+  const { showArtifacts } = useViewer();
+  const visible = showArtifacts
+    ? regions
+    : regions.filter((region) => !isPageArtifact(region));
+
   return (
     <>
-      {regions.map((region, index) => {
-        const previous = regions[index - 1];
+      {visible.map((region, index) => {
+        const previous = visible[index - 1];
         return (
           <RegionBlock
             key={region.id}

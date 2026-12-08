@@ -30,6 +30,7 @@ def region(
     region_table_id: UUID | None = None,
     is_first_table_part: bool = False,
     caption: str | None = None,
+    is_artifact: bool = False,
 ) -> RegionNode:
     return RegionNode(
         id=uuid4(),
@@ -39,6 +40,7 @@ def region(
         bbox=BOX,
         confidence=0.9,
         text=text,
+        is_artifact=is_artifact,
         table_id=table_id,
         region_table_id=region_table_id,
         is_first_table_part=is_first_table_part,

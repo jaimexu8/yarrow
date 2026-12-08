@@ -194,6 +194,7 @@ async def _collect_text_snippets(
         .where(
             Document.owner_id == current_user.id,
             Document.deleted_at.is_(None),
+            Region.is_artifact.is_(False),
             *clauses,
         )
         .order_by(Page.page_number, nulls_last(Region.reading_order))

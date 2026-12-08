@@ -1,7 +1,7 @@
 import enum
 import uuid
 
-from sqlalchemy import Column, Enum, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Column, Enum, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -13,6 +13,17 @@ class RegionType(str, enum.Enum):
     PARAGRAPH = "paragraph"
     FIGURE = "figure"
     TABLE = "table"
+    FOOTER = "footer"
+    PAGE_NUMBER = "page_number"
+
+
+PAGE_ARTIFACT_TYPES = frozenset(
+    {
+        RegionType.HEADER.value,
+        RegionType.FOOTER.value,
+        RegionType.PAGE_NUMBER.value,
+    }
+)
 
 
 class Region(Base):
@@ -30,10 +41,13 @@ class Region(Base):
             "paragraph",
             "figure",
             "table",
+            "footer",
+            "page_number",
             name="region_type_enum",
             create_constraint=False,
         )
     )
+    is_artifact = Column(Boolean, nullable=False, default=False, server_default="false")
     x0 = Column(Float)
     y0 = Column(Float)
     x1 = Column(Float)

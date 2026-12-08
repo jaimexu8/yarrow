@@ -267,6 +267,62 @@ class TestPlainText:
         assert "Region" in rendered and "East" in rendered
 
 
+class TestPageArtifacts:
+    def test_artifacts_are_omitted_from_exports_by_default(self):
+        from app.services.markdown import RenderOptions
+
+        document = tree(
+            [
+                page(
+                    1,
+                    region("header", text="Annual Report"),
+                    region(
+                        "header",
+                        text="Acme Corp",
+                        is_artifact=True,
+                    ),
+                    region("paragraph", text="Body copy."),
+                    region(
+                        "page_number",
+                        text="1",
+                        is_artifact=True,
+                    ),
+                )
+            ]
+        )
+        exported = render_markdown(
+            document, RenderOptions(include_artifacts=False, page_separators=False)
+        )
+        assert "# Annual Report" in exported
+        assert "Body copy." in exported
+        assert "Acme Corp" not in exported
+        assert "\n1\n" not in exported and not exported.strip().endswith("1")
+
+        shown = render_markdown(
+            document, RenderOptions(include_artifacts=True, page_separators=False)
+        )
+        assert "Acme Corp" in shown
+        assert "_1_" in shown or "1" in shown
+
+    def test_page_numbers_are_omitted_from_plain_text_export(self):
+        from app.services.markdown import RenderOptions
+
+        document = tree(
+            [
+                page(
+                    1,
+                    region("paragraph", text="Hello"),
+                    region("page_number", text="42", is_artifact=True),
+                )
+            ]
+        )
+        rendered = render_plain_text(
+            document, RenderOptions(include_artifacts=False, page_separators=False)
+        )
+        assert "Hello" in rendered
+        assert "42" not in rendered
+
+
 class TestEmptyDocuments:
     def test_no_pages_renders_nothing(self):
         assert render_markdown(tree([])) == ""
