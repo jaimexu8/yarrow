@@ -71,5 +71,6 @@ COPY ort_structure/ /app/ort_structure/
 # the loader path ORT silently falls back to CPU. The server's ORT_ASSERT_GPU
 # (default on) turns that silent fallback into a startup failure.
 EXPOSE 8080
+ENV ORT_DISABLE_TELEMETRY=1
 
 CMD ["uvicorn", "ort_structure.server:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1"]
