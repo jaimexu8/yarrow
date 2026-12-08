@@ -19,6 +19,7 @@ function showExtracted(
 
 export function FindInDocument() {
   const {
+    document,
     tree,
     mode,
     highlightRegionId,
@@ -48,13 +49,12 @@ export function FindInDocument() {
   useEffect(() => {
     if (!tree) return;
     const term = draft.trim();
-    const nextHits = findInDocument(tree, term);
     const draftChanged = draftRef.current !== draft;
     draftRef.current = draft;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Search results derive synchronously from (tree, draft) and must recompute on change; applying here keeps highlight state consistent atomically.
-    setHits(nextHits);
 
     if (!term) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Clearing find state must stay atomic with an empty draft.
+      setHits([]);
       if (draftChanged) {
         setHighlight(null, '');
       }
@@ -62,23 +62,45 @@ export function FindInDocument() {
       return;
     }
 
-    const keep = nextHits.findIndex(
-      (hit) => hit.regionId === highlightRef.current.regionId
-    );
-    const index = !draftChanged && keep >= 0 ? keep : 0;
-    setActive(index);
-    const regionId = nextHits[index]?.regionId ?? null;
-    setHighlight(
-      regionId,
-      term,
-      regionId !== null && regionId === highlightRef.current.regionId
-        ? highlightRef.current.cellId
-        : null
-    );
-    if (nextHits.length > 0 && mode === 'original') {
-      showExtracted(setMode);
+    if (draftChanged) {
+      setHits([]);
+      setActive(0);
     }
-  }, [tree, draft, mode, setHighlight, setMode]);
+
+    let cancelled = false;
+    findInDocument(document.id, term).then((nextHits) => {
+      if (cancelled) return;
+      setHits(nextHits);
+
+      if (nextHits.length === 0) {
+        // Keep the current page: clear the region highlight but do not scroll.
+        setHighlight(null, term);
+        setActive(0);
+        return;
+      }
+
+      const keep = nextHits.findIndex(
+        (hit) => hit.regionId === highlightRef.current.regionId
+      );
+      const index = !draftChanged && keep >= 0 ? keep : 0;
+      setActive(index);
+      const regionId = nextHits[index].regionId;
+      setHighlight(
+        regionId,
+        term,
+        regionId === highlightRef.current.regionId
+          ? highlightRef.current.cellId
+          : null
+      );
+      if (mode === 'original') {
+        showExtracted(setMode);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [document.id, tree, draft, mode, setHighlight, setMode]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {

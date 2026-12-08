@@ -56,4 +56,18 @@ class SearchHit(BaseModel):
     snippets: list[SearchSnippet] = Field(default_factory=list)
 
 
+class DocumentSearchMatch(BaseModel):
+    """One matching region inside a single document (US-94)."""
+
+    region_id: UUID
+    page_number: int
+
+
+class DocumentSearchResponse(BaseModel):
+    """In-document find results: matches in reading order, plus the page list."""
+
+    matches: list[DocumentSearchMatch] = Field(default_factory=list)
+    pages: list[int] = Field(default_factory=list)
+
+
 RuleGroup.model_rebuild()
