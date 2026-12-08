@@ -255,7 +255,7 @@ class TestDocumentSearch:
         )
         assert response.status_code == 200
         assert response.json()["matches"] == [
-            {"region_id": str(body), "page_number": 1}
+            {"region_id": str(body), "page_number": 1, "cell_id": None}
         ]
         assert response.json()["pages"] == [1]
 
@@ -266,15 +266,91 @@ class TestDocumentSearch:
         region_id = await _add_table_cell(
             db_session, document_id, "quarterly cost", page_number=2
         )
+        cell_id = (
+            (
+                await db_session.execute(
+                    select(TableCell).join(
+                        RegionTable, TableCell.region_table_id == RegionTable.id
+                    )
+                )
+            )
+            .scalar_one()
+            .id
+        )
 
         response = await client.get(
             _search_url(document_id), params={"q": "quarterly"}, headers=auth_headers
         )
         assert response.status_code == 200
         assert response.json()["matches"] == [
-            {"region_id": str(region_id), "page_number": 2}
+            {
+                "region_id": str(region_id),
+                "page_number": 2,
+                "cell_id": str(cell_id),
+            }
         ]
         assert response.json()["pages"] == [2]
+
+    async def test_each_matching_table_cell_is_its_own_hit(
+        self, client, auth_headers, fake_storage, fake_queue, db_session
+    ):
+        document_id = await _upload(client, auth_headers)
+        page = await _page(db_session, document_id, 1)
+        table = Table(id=uuid.uuid4(), document_id=document_id)
+        region = Region(
+            id=uuid.uuid4(),
+            page_id=page.id,
+            page_number=1,
+            reading_order=0,
+            region_type="table",
+            is_artifact=False,
+        )
+        region_table = RegionTable(
+            id=uuid.uuid4(),
+            region_id=region.id,
+            table_id=table.id,
+            reading_order=0,
+            row_start=0,
+            row_end=1,
+            col_start=0,
+            col_end=0,
+        )
+        first = TableCell(
+            id=uuid.uuid4(),
+            region_table_id=region_table.id,
+            row_idx=0,
+            col_idx=0,
+            text_content="as a user first",
+        )
+        second = TableCell(
+            id=uuid.uuid4(),
+            region_table_id=region_table.id,
+            row_idx=1,
+            col_idx=0,
+            text_content="as a user second",
+        )
+        db_session.add_all([table, region, region_table, first, second])
+        document = await db_session.get(Document, document_id)
+        document.status = "completed"
+        document.page_count = 1
+        await db_session.flush()
+
+        response = await client.get(
+            _search_url(document_id), params={"q": "as a user"}, headers=auth_headers
+        )
+        assert response.status_code == 200
+        assert response.json()["matches"] == [
+            {
+                "region_id": str(region.id),
+                "page_number": 1,
+                "cell_id": str(first.id),
+            },
+            {
+                "region_id": str(region.id),
+                "page_number": 1,
+                "cell_id": str(second.id),
+            },
+        ]
 
     async def test_query_longer_than_cap_is_422(
         self, client, auth_headers, fake_storage, fake_queue

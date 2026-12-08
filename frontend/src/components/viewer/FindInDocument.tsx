@@ -2,7 +2,11 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
-import { findInDocument, type DocumentHit } from '@/lib/documentSearch';
+import {
+  findInDocument,
+  sameDocumentHit,
+  type DocumentHit,
+} from '@/lib/documentSearch';
 import { cn } from '@/lib/cn';
 import { useViewer } from './ViewerContext';
 
@@ -34,6 +38,8 @@ export function FindInDocument() {
     regionId: highlightRegionId,
     cellId: highlightCellId,
   });
+  const modeRef = useRef(mode);
+  const hitsRef = useRef<DocumentHit[]>([]);
   const draftRef = useRef(highlightQuery);
   const [draft, setDraft] = useState(highlightQuery);
   const [hits, setHits] = useState<DocumentHit[]>([]);
@@ -47,6 +53,14 @@ export function FindInDocument() {
   }, [highlightRegionId, highlightCellId]);
 
   useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
+
+  useEffect(() => {
+    hitsRef.current = hits;
+  }, [hits]);
+
+  useEffect(() => {
     if (!tree) return;
     const term = draft.trim();
     const draftChanged = draftRef.current !== draft;
@@ -55,6 +69,7 @@ export function FindInDocument() {
     if (!term) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Clearing find state must stay atomic with an empty draft.
       setHits([]);
+      hitsRef.current = [];
       if (draftChanged) {
         setHighlight(null, '');
       }
@@ -64,6 +79,7 @@ export function FindInDocument() {
 
     if (draftChanged) {
       setHits([]);
+      hitsRef.current = [];
       setActive(0);
     }
 
@@ -71,6 +87,7 @@ export function FindInDocument() {
     findInDocument(document.id, term)
       .then((nextHits) => {
         if (cancelled) return;
+        hitsRef.current = nextHits;
         setHits(nextHits);
 
         if (nextHits.length === 0) {
@@ -83,25 +100,27 @@ export function FindInDocument() {
           return;
         }
 
-        const keep = nextHits.findIndex(
-          (hit) => hit.regionId === highlightRef.current.regionId
-        );
-        const index = !draftChanged && keep >= 0 ? keep : 0;
-        setActive(index);
-        const regionId = nextHits[index].regionId;
-        setHighlight(
-          regionId,
-          term,
-          regionId === highlightRef.current.regionId
-            ? highlightRef.current.cellId
-            : null
-        );
-        if (mode === 'original') {
+        if (!draftChanged) {
+          const keep = nextHits.findIndex((hit) =>
+            sameDocumentHit(hit, {
+              regionId: highlightRef.current.regionId ?? '',
+              cellId: highlightRef.current.cellId,
+            })
+          );
+          setActive(keep >= 0 ? keep : 0);
+          return;
+        }
+
+        setActive(0);
+        const first = nextHits[0];
+        setHighlight(first.regionId, term, first.cellId ?? null);
+        if (modeRef.current === 'original') {
           showExtracted(setMode);
         }
       })
       .catch(() => {
         if (cancelled) return;
+        hitsRef.current = [];
         setHits([]);
         setActive(0);
       });
@@ -109,7 +128,7 @@ export function FindInDocument() {
     return () => {
       cancelled = true;
     };
-  }, [document.id, tree, draft, mode, setHighlight, setMode]);
+  }, [document.id, tree, draft, setHighlight, setMode]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -124,11 +143,21 @@ export function FindInDocument() {
   }, []);
 
   function go(delta: number) {
-    if (hits.length === 0) return;
-    const index = (active + delta + hits.length) % hits.length;
+    const list = hitsRef.current;
+    if (list.length === 0) return;
+
+    const current = list.findIndex((hit) =>
+      sameDocumentHit(hit, {
+        regionId: highlightRef.current.regionId ?? '',
+        cellId: highlightRef.current.cellId,
+      })
+    );
+    const base = current >= 0 ? current : active;
+    const index = (base + delta + list.length) % list.length;
+    const hit = list[index];
     setActive(index);
-    setHighlight(hits[index].regionId, draft.trim());
-    if (mode === 'original') showExtracted(setMode);
+    setHighlight(hit.regionId, draft.trim(), hit.cellId ?? null);
+    if (modeRef.current === 'original') showExtracted(setMode);
   }
 
   function clear() {

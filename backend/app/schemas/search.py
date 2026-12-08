@@ -57,10 +57,11 @@ class SearchHit(BaseModel):
 
 
 class DocumentSearchMatch(BaseModel):
-    """One matching region inside a single document (US-94)."""
+    """One matching region or table cell inside a single document (US-94)."""
 
     region_id: UUID
     page_number: int
+    cell_id: UUID | None = None
 
 
 class DocumentSearchResponse(BaseModel):

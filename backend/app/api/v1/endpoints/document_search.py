@@ -1,7 +1,7 @@
 """Search within a single document (US-94).
 
-Returns matching regions in reading order so the viewer can jump to each hit
-and advance with Enter. Page artifacts (US-88) are excluded.
+Returns matching regions and table cells in reading order so the viewer can
+jump to each hit and advance with Enter. Page artifacts (US-88) are excluded.
 """
 
 from uuid import UUID
@@ -21,12 +21,14 @@ router = APIRouter()
 _MAX_QUERY_LENGTH = 500
 
 
-def _position_key(page: Page, region: Region) -> tuple:
+def _position_key(page: Page, region: Region, row: int = 0, col: int = 0) -> tuple:
     reading_order = region.reading_order
     return (
         page.page_number,
         reading_order is None,
         reading_order if reading_order is not None else 0,
+        row,
+        col,
         region.id,
     )
 
@@ -59,13 +61,13 @@ async def _matching_text_regions(
     return hits
 
 
-async def _matching_table_regions(
+async def _matching_table_cells(
     db: AsyncSession,
     document_id: UUID,
     terms: list[Term],
 ) -> list[tuple[tuple, DocumentSearchMatch]]:
     result = await db.execute(
-        select(Page, Region, TableCell)
+        select(Page, Region, RegionTable, TableCell)
         .join(Region, Region.page_id == Page.id)
         .join(RegionTable, RegionTable.region_id == Region.id)
         .join(TableCell, TableCell.region_table_id == RegionTable.id)
@@ -74,20 +76,27 @@ async def _matching_table_regions(
             Region.is_artifact.is_(False),
             TableCell.text_content.is_not(None),
         )
-        .order_by(Page.page_number, nulls_last(Region.reading_order))
+        .order_by(
+            Page.page_number,
+            nulls_last(Region.reading_order),
+            RegionTable.row_start + TableCell.row_idx,
+            RegionTable.col_start + TableCell.col_idx,
+        )
     )
-    seen: set[UUID] = set()
     hits: list[tuple[tuple, DocumentSearchMatch]] = []
-    for page, region, cell in result.all():
-        if region.id in seen:
-            continue
+    for page, region, region_table, cell in result.all():
         if not terms_match(cell.text_content or "", terms):
             continue
-        seen.add(region.id)
+        row = (region_table.row_start or 0) + (cell.row_idx or 0)
+        col = (region_table.col_start or 0) + (cell.col_idx or 0)
         hits.append(
             (
-                _position_key(page, region),
-                DocumentSearchMatch(region_id=region.id, page_number=page.page_number),
+                _position_key(page, region, row, col),
+                DocumentSearchMatch(
+                    region_id=region.id,
+                    page_number=page.page_number,
+                    cell_id=cell.id,
+                ),
             )
         )
     return hits
@@ -120,18 +129,9 @@ async def search_within_document(
 
     document_id = access.document.id
     candidates = await _matching_text_regions(db, document_id, terms)
-    candidates.extend(await _matching_table_regions(db, document_id, terms))
+    candidates.extend(await _matching_table_cells(db, document_id, terms))
+    ordered = [match for _key, match in sorted(candidates, key=lambda item: item[0])]
 
-    # One entry per region, ordered by page then reading order.
-    by_region: dict[UUID, tuple[tuple, DocumentSearchMatch]] = {}
-    for key, match in candidates:
-        existing = by_region.get(match.region_id)
-        if existing is None or key < existing[0]:
-            by_region[match.region_id] = (key, match)
-
-    ordered = [
-        match for _key, match in sorted(by_region.values(), key=lambda item: item[0])
-    ]
     pages: list[int] = []
     for match in ordered:
         if not pages or pages[-1] != match.page_number:

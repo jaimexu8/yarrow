@@ -3,11 +3,13 @@ import api from './api';
 export type DocumentHit = {
   regionId: string;
   pageNumber: number;
+  cellId?: string | null;
 };
 
 type DocumentSearchMatch = {
   region_id: string;
   page_number: number;
+  cell_id?: string | null;
 };
 
 type DocumentSearchResponse = {
@@ -30,5 +32,16 @@ export async function findInDocument(
   return res.data.matches.map((match) => ({
     regionId: match.region_id,
     pageNumber: match.page_number,
+    cellId: match.cell_id ?? null,
   }));
+}
+
+export function sameDocumentHit(
+  left: Pick<DocumentHit, 'regionId' | 'cellId'>,
+  right: Pick<DocumentHit, 'regionId' | 'cellId'>
+): boolean {
+  return (
+    left.regionId === right.regionId &&
+    (left.cellId ?? null) === (right.cellId ?? null)
+  );
 }
