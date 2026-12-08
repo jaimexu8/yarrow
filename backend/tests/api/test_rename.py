@@ -165,3 +165,68 @@ class TestOwnership:
             json={"filename": "x.pdf"},
         )
         assert response.status_code == 404
+
+
+class TestNumberedSequence:
+    async def _library(self, client, headers, names: list[str]) -> list[str]:
+        pdf = (FIXTURES_DIR / "sample.pdf").read_bytes()
+        ids = []
+        for name in names:
+            response = await client.post(
+                UPLOAD,
+                headers=headers,
+                files=[("files", ("sample.pdf", pdf, "application/pdf"))],
+                data={"allow_duplicate": "true"},
+            )
+            document_id = response.json()["accepted"][0]["document_id"]
+            await client.patch(
+                f"{DOCUMENTS}{document_id}", headers=headers, json={"filename": name}
+            )
+            ids.append(document_id)
+        return ids
+
+    async def test_rename_into_sequence_pushes_later_files_up(
+        self, client, auth_headers, fake_storage, fake_queue
+    ):
+        *_, newcomer = await self._library(
+            client,
+            auth_headers,
+            ["file (1).txt", "file (2).txt", "file (3).txt", "draft.txt"],
+        )
+
+        response = await client.patch(
+            f"{DOCUMENTS}{newcomer}",
+            headers=auth_headers,
+            json={"filename": "file (2).txt"},
+        )
+
+        assert response.json()["filename"] == "file (2).txt"
+        assert sorted(await _names(client, auth_headers)) == [
+            "file (1).txt",
+            "file (2).txt",
+            "file (3).txt",
+            "file (4).txt",
+        ]
+
+    async def test_other_folders_are_left_alone(
+        self, client, auth_headers, fake_storage, fake_queue
+    ):
+        filed, newcomer = await self._library(
+            client, auth_headers, ["scan 1.pdf", "draft.pdf"]
+        )
+        folder = await client.post(
+            "/api/v1/folders/", headers=auth_headers, json={"name": "Archive"}
+        )
+        await client.patch(
+            f"{DOCUMENTS}{filed}/folder",
+            headers=auth_headers,
+            json={"folder_id": folder.json()["id"]},
+        )
+
+        await client.patch(
+            f"{DOCUMENTS}{newcomer}",
+            headers=auth_headers,
+            json={"filename": "scan 1.pdf"},
+        )
+
+        assert await _names(client, auth_headers) == ["scan 1.pdf", "scan 1.pdf"]

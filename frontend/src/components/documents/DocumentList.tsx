@@ -35,7 +35,7 @@ function formatDate(value: string | null): string {
  * Bump ``refreshKey`` to reload, e.g. after an upload finishes.
  */
 export function DocumentList({ refreshKey = 0 }: { refreshKey?: number }) {
-  const { documents, error, replace } = useDocuments(refreshKey);
+  const { documents, error, replace, reload } = useDocuments(refreshKey);
 
   const warning = error && (
     <Alert tone="info">
@@ -67,7 +67,12 @@ export function DocumentList({ refreshKey = 0 }: { refreshKey?: number }) {
       {warning}
       <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
         {documents.map((doc) => (
-          <DocumentRow key={doc.id} doc={doc} onChanged={replace} />
+          <DocumentRow
+            key={doc.id}
+            doc={doc}
+            onChanged={replace}
+            onRenamed={reload}
+          />
         ))}
       </ul>
     </div>
@@ -77,9 +82,12 @@ export function DocumentList({ refreshKey = 0 }: { refreshKey?: number }) {
 function DocumentRow({
   doc,
   onChanged,
+  onRenamed,
 }: {
   doc: DocumentSummary;
   onChanged: (doc: DocumentSummary) => void;
+  // a rename can renumber other documents in the same sequence
+  onRenamed: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const renameButton = useRef<HTMLButtonElement>(null);
@@ -102,7 +110,14 @@ function DocumentRow({
     <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3">
       <div className="min-w-0 flex-1">
         {editing ? (
-          <RenameForm doc={doc} onSaved={onChanged} onDone={stopEditing} />
+          <RenameForm
+            doc={doc}
+            onSaved={(saved) => {
+              onChanged(saved);
+              onRenamed();
+            }}
+            onDone={stopEditing}
+          />
         ) : (
           <Link
             href={`/documents/${doc.id}`}

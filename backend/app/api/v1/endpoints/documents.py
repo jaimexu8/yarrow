@@ -113,6 +113,7 @@ from app.services.failure_messages import (
     public_error_message,
 )
 from app.services.job_progress import cancel_open_job_pages, document_progress
+from app.services.name_sequence import make_room_in_sequence
 from app.services.reprocess import (
     LATEST_JOB_FIRST,
     ReprocessError,
@@ -1189,9 +1190,13 @@ async def rename_document(
 
     Only the display name changes: the stored object is keyed by id, so the
     file itself is untouched. An invalid name is rejected with 422 by the
-    schema before anything is written, so the old name stays.
+    schema before anything is written, so the old name stays. When the owner
+    renames into a numbered sequence (``file 2.txt``), the owner's documents
+    in the same folder at that number and above move up by one.
     """
     document = access.document
+    if access.permission == "owner" and body.filename != document.filename:
+        await make_room_in_sequence(db, document, body.filename)
     document.filename = body.filename
     await db.commit()
     await db.refresh(document)

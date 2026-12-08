@@ -12,6 +12,7 @@ import {
   bulkDelete,
   bulkReprocess,
   moveDocumentToFolder,
+  renameDocument,
 } from '@/lib/documents';
 import { addDocumentTag, removeDocumentTag } from '@/lib/tags';
 import { createFolder, listFolders } from '@/lib/folders';
@@ -23,6 +24,7 @@ import { FailureNote } from './documentActions';
 const state = vi.hoisted(() => ({
   documents: [] as DocumentSummary[],
   remove: vi.fn(),
+  reload: vi.fn(),
 }));
 
 vi.mock('@/lib/useDocuments', () => ({
@@ -31,7 +33,7 @@ vi.mock('@/lib/useDocuments', () => ({
     error: null,
     replace: vi.fn(),
     remove: state.remove,
-    reload: vi.fn(),
+    reload: state.reload,
   }),
 }));
 
@@ -42,6 +44,7 @@ vi.mock('@/lib/documents', async (importOriginal) => {
     bulkDelete: vi.fn(),
     bulkReprocess: vi.fn(),
     moveDocumentToFolder: vi.fn(),
+    renameDocument: vi.fn(),
     setDocumentStarred: vi.fn(),
   };
 });
@@ -362,6 +365,25 @@ test('adding a tag from the action menu posts the name', async () => {
   await vi.waitFor(() =>
     expect(addDocumentTag).toHaveBeenCalledWith('a', 'draft')
   );
+});
+
+test('renaming reloads the library so renumbered documents show', async () => {
+  state.documents = [makeDoc('a', 'draft.pdf', 'completed')];
+  state.reload.mockClear();
+  vi.mocked(renameDocument).mockResolvedValue(
+    makeDoc('a', 'scan 2.pdf', 'completed')
+  );
+  render(<DocumentLibrary />);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'More actions for draft.pdf' })
+  );
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+  fireEvent.change(screen.getByLabelText('New name for draft.pdf'), {
+    target: { value: 'scan 2.pdf' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await vi.waitFor(() => expect(state.reload).toHaveBeenCalled());
+  expect(renameDocument).toHaveBeenCalledWith('a', 'scan 2.pdf');
 });
 
 test('creating a folder lists it in the library', async () => {

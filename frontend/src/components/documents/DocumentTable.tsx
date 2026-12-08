@@ -699,6 +699,7 @@ export function DocumentLibrary() {
                     onToggle={(event) => toggleRow(doc.id, event)}
                     onChanged={replace}
                     onStale={reload}
+                    onRenamed={reload}
                     onDeleted={handleDeleted}
                   />
                 ))}
@@ -734,6 +735,7 @@ function DocumentTableRow({
   onToggle,
   onChanged,
   onStale,
+  onRenamed,
   onDeleted,
 }: {
   doc: DocumentSummary;
@@ -745,6 +747,8 @@ function DocumentTableRow({
 
   // callback when the server indicates that the row is out of date
   onStale: () => void;
+  // a rename can renumber other documents in the same sequence
+  onRenamed: () => void;
   onDeleted: (doc: DocumentSummary) => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -873,7 +877,14 @@ function DocumentTableRow({
       </td>
       <td className={cn(CELL, 'w-full max-w-0')}>
         {editing ? (
-          <RenameForm doc={doc} onSaved={onChanged} onDone={stopEditing} />
+          <RenameForm
+            doc={doc}
+            onSaved={(saved) => {
+              onChanged(saved);
+              onRenamed();
+            }}
+            onDone={stopEditing}
+          />
         ) : (
           <div className="flex min-w-0 items-center gap-3">
             {doc.owner_id != null && doc.owner_id !== user?.id ? null : (
