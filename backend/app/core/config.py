@@ -1,3 +1,5 @@
+from urllib.parse import quote
+
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 from yarrow_db.config import DatabaseSettings
@@ -24,6 +26,9 @@ class Settings(DatabaseSettings):
     # The Celery broker and result backend live on their own databases (1 and 2)
     # so queue traffic never shares a database with the persisted auth keys.
     VALKEY_DB: int = 0
+    # Empty for the local compose Valkey, which has no auth. Hosted Redis
+    # (Railway and most managed providers) requires one.
+    VALKEY_PASSWORD: str = ""
     CELERY_BROKER_URL: str = "redis://valkey:6379/1"
     CELERY_RESULT_BACKEND: str = "redis://valkey:6379/2"
 
@@ -88,6 +93,11 @@ class Settings(DatabaseSettings):
     SMTP_USER: str | None = None
     SMTP_PASSWORD: str | None = None
     SMTP_USE_TLS: bool = False
+    # Send through Resend's HTTPS API instead of SMTP. When set, it is used and
+    # the SMTP_* settings are ignored. For hosts that block outbound SMTP, such
+    # as Railway below its Pro plan. EMAIL_FROM must be on a domain verified
+    # with Resend.
+    RESEND_API_KEY: str = ""
     EMAIL_FROM: str = "Yarrow <no-reply@yarrow.local>"
     VERIFICATION_CODE_TTL_MINUTES: int = 15
     VERIFICATION_MAX_ATTEMPTS: int = 5
@@ -112,6 +122,18 @@ class Settings(DatabaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
+
+    @property
+    def valkey_url(self) -> str:
+        """redis:// URL of the auth database, with the password if one is set.
+
+        The password is percent-encoded so characters such as @ or / in it
+        cannot be read as part of the host or path.
+        """
+        auth = (
+            f":{quote(self.VALKEY_PASSWORD, safe='')}@" if self.VALKEY_PASSWORD else ""
+        )
+        return f"redis://{auth}{self.VALKEY_HOST}:{self.VALKEY_PORT}/{self.VALKEY_DB}"
 
 
 settings = Settings()

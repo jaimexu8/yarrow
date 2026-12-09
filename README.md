@@ -65,7 +65,9 @@ seed script refuses to run and login rejects them. Create real accounts with
 
 Staging and production set `ENVIRONMENT`, replace every development default,
 and must pass the smoke check before a release. See
-[docs/deployment.md](docs/deployment.md).
+[docs/deployment.md](docs/deployment.md). For a step-by-step setup on
+Railway (backend, workers, databases) and Vercel (frontend), see
+[docs/deploy-railway-vercel.md](docs/deploy-railway-vercel.md).
 
 ## API Documentation
 

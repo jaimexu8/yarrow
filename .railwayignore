@@ -1,0 +1,14 @@
+# Files `railway up` must not upload (it also skips everything in .gitignore).
+# Local virtualenvs and tool caches: large, and useless inside the images.
+.venv*/
+.mypy_cache/
+.ruff_cache/
+**/__pycache__/
+# Secrets are set as Railway variables, never uploaded.
+.env
+.env.*
+!.env.example
+# Not part of any image: test fixtures (large scans), docs, the OCR cluster.
+worker/tests/integration/
+docs/
+ocr_cluster/
