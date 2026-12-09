@@ -3,6 +3,8 @@ import logging
 import cv2
 import numpy as np
 
+from app.pipeline.handwriting import has_handwriting
+
 logger = logging.getLogger(__name__)
 
 
@@ -97,6 +99,12 @@ class QualityChecker:
         else:
             return []
 
+    def check_handwriting(self, frame: cv2.Mat, page_result: dict) -> list[str]:
+        ocr_result = page_result.get("overall_ocr_res", {})
+        polygons = ocr_result.get("rec_polys") or ocr_result.get("dt_polys") or []
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        return ["Page contains handwriting"] if has_handwriting(gray, polygons) else []
+
     def check_quality(self, page_data: bytes, page_result: dict | None) -> list[str]:
         warnings: list[str] = []
 
@@ -113,7 +121,14 @@ class QualityChecker:
             return warnings
 
         # A check that fails only loses its own warnings; it must never stop the page from being processed
-        for check in (self.check_blur, self.check_skew, self.check_truncation, self.check_brightness):
+        checks = (
+            self.check_blur,
+            self.check_skew,
+            self.check_truncation,
+            self.check_brightness,
+            self.check_handwriting,
+        )
+        for check in checks:
             try:
                 warnings.extend(check(img, page_result))
             except Exception:

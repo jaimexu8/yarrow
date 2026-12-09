@@ -15,6 +15,7 @@ export type WarningKind =
   | 'dark'
   | 'bright'
   | 'rotated'
+  | 'handwriting'
   | 'unreadable'
   | 'other';
 
@@ -25,6 +26,7 @@ export const FILTERABLE_KINDS: WarningKind[] = [
   'dark',
   'bright',
   'rotated',
+  'handwriting',
 ];
 
 // Mapping from warning kind to human readable label and detail
@@ -50,6 +52,11 @@ export const WARNING_KINDS: Record<
   dark: { label: 'Too dark', detail: 'Faint text may be missed.' },
   bright: { label: 'Too bright', detail: 'Faint text may be missed.' },
 
+  handwriting: {
+    label: 'Handwriting',
+    detail: 'Handwritten text may be read less accurately.',
+  },
+
   unreadable: {
     label: 'Unreadable',
     detail: "The page image couldn't be checked.",
@@ -66,6 +73,7 @@ const MESSAGE_PREFIXES: [string, WarningKind][] = [
   ['Image is truncated', 'truncation'],
   ['Image is too dark', 'dark'],
   ['Image is too bright', 'bright'],
+  ['Page contains handwriting', 'handwriting'],
   ['Failed to decode image', 'unreadable'],
 ];
 
