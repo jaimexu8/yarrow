@@ -15,8 +15,8 @@ class Settings(BaseSettings):
     INFERENCE_RETRY_BACKOFF_SECONDS: float = 2.0
     THUMBNAIL_WIDTH_PX: int = 160
     THUMBNAIL_QUALITY: int = 70
-    INFERENCE_MODEL_NAME: str = "unknown"
-    INFERENCE_MODEL_VERSION: str = "unknown"
+    INFERENCE_MODEL_NAME: str = ""
+    INFERENCE_MODEL_VERSION: str = ""
 
     INGEST_PAGE_BATCH_SIZE: int = 25
 

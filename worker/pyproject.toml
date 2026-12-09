@@ -47,6 +47,7 @@ yarrow-db = {path = "../packages/yarrow-db", develop = true}
 # storage_key. Shared with the backend so that the two agree on bucket,
 # key layout, and endpoint configuration.
 yarrow-storage = {path = "../packages/yarrow-storage", develop = true}
+langdetect = "^1.0.9"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "*"

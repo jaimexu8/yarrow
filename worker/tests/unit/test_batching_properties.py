@@ -138,7 +138,9 @@ def test_gate_fires_exactly_when_queued_set_equals_run_set(
     parse_enqueues = [args[1] for name, _queue, args in enqueue if name == PARSE]
     assert (parse_enqueues != []) == (queued == run)
     if queued == run:
-        assert sorted(parse_enqueues) == sorted(run)
+        # Unknown language probes the first page only (US-87); remaining
+        # pages wait until language is recorded.
+        assert parse_enqueues == [min(run)]
         with sessions() as session:
             assert session.get(Job, job.id).current_stage == "parsing"
     else:

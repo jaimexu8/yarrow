@@ -396,9 +396,9 @@ def test_concurrent_vlm_calls_never_exceed_semaphore(gateway, cap):
         gateway.app.state.vlm_sem = asyncio.Semaphore(cap)
         transport_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
         gateway.app.state.httpx_client = transport_client
-        gateway.app.state.vlm_client = gateway._DirectVLMClient(
-            transport_client, model="test-model"
-        )
+        vlm = gateway._DirectVLMClient(transport_client, model="test-model")
+        gateway.app.state.vlm_client = vlm
+        gateway.app.state.vlm_clients = {gateway.DEFAULT_VLM_ROUTE.key: vlm}
         response = client.post(
             "/layout-parsing", json={"file": _noise_png(), "fileType": 1}
         )

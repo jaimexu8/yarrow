@@ -45,6 +45,9 @@ class Document(Base):
     content_sha256 = Column(String(64))
     model_name = Column(String(128))
     model_version = Column(String(64))
+    # ISO 639-1 code from US-87 language detection; null until processing
+    # records one.
+    language = Column(String(16))
     pipeline_version = Column(String(64))
     processed_at = Column(DateTime)
     created_at = Column(DateTime, default=datetime.utcnow)

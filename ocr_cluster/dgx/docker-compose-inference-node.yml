@@ -49,10 +49,48 @@ services:
       - --port=8000
       - --trust-remote-code
       - --mm-encoder-attn-backend=TORCH_SDPA
-      - --gpu-memory-utilization=0.10
-      - --kv-cache-memory-bytes=1073741824
+      - --gpu-memory-utilization=0.08
+      - --kv-cache-memory-bytes=805306368
       - --max-model-len=16384
       - --max-num-seqs=16
+      - --max-num-batched-tokens=8192
+      - --no-enable-prefix-caching
+      - --mm-processor-cache-gb=0
+    volumes:
+      - rec-server-cache:/root/.cache/huggingface
+    shm_size: "2gb"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 40
+      start_period: 300s
+    deploy:
+      replicas: 1
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  # CJK OCR route for US-87 language routing.
+  vlm-server-zh:
+    image: nvcr.io/nvidia/vllm:25.12.post1-py3
+    command:
+      - vllm
+      - serve
+      - PaddlePaddle/PaddleOCR-VL
+      - --served-model-name=PaddleOCR-VL-0.9B
+      - --host=0.0.0.0
+      - --port=8000
+      - --trust-remote-code
+      - --mm-encoder-attn-backend=TORCH_SDPA
+      - --gpu-memory-utilization=0.06
+      - --kv-cache-memory-bytes=536870912
+      - --max-model-len=16384
+      - --max-num-seqs=8
       - --max-num-batched-tokens=8192
       - --no-enable-prefix-caching
       - --mm-processor-cache-gb=0
@@ -94,6 +132,7 @@ services:
       STRUCTURE_API_KEY: "${STRUCTURE_API_KEY:?set STRUCTURE_API_KEY in .env}"
       MODEL_NAME: "${MODEL_NAME:?set MODEL_NAME in .env}"
       MODEL_VERSION: "${MODEL_VERSION:?set MODEL_VERSION in .env}"
+      VLM_ROUTES: '{"default":{"url":"http://vlm-server:8000/v1","model":"PaddleOCR-VL-0.9B","model_name":"PP-StructureV3+PaddleOCR-VL","model_version":"3.2.0+vl-0.9b","languages":["en"]},"zh":{"url":"http://vlm-server-zh:8000/v1","model":"PaddleOCR-VL-0.9B","model_name":"PP-StructureV3+PaddleOCR-VL-zh","model_version":"3.2.0+vl-0.9b-zh","languages":["zh","ja","ko"]}}'
     depends_on:
       # ort-structure is the structure backend; wait for its five models to
       # load before the gateway starts serving.
@@ -101,8 +140,10 @@ services:
         condition: service_healthy
       vlm-server:
         condition: service_healthy
+      vlm-server-zh:
+        condition: service_healthy
     healthcheck:
-      # /ready checks ort-structure and the VLM /models endpoint.
+      # /ready checks ort-structure and every configured VLM /models endpoint.
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/ready')"]
       interval: 15s
       timeout: 5s

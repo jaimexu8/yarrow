@@ -69,8 +69,103 @@ GATEWAY_DEADLINE = float(os.environ.get("GATEWAY_DEADLINE", "480"))
 
 MODEL_NAME = os.environ.get("MODEL_NAME", "").strip()
 MODEL_VERSION = os.environ.get("MODEL_VERSION", "").strip()
-if not MODEL_NAME or not MODEL_VERSION:
-    raise RuntimeError("MODEL_NAME and MODEL_VERSION must be set")
+
+
+@dataclass(frozen=True)
+class VlmRoute:
+    """One OpenAI-compatible VLM backend and the languages it serves."""
+
+    key: str
+    url: str
+    model: str | None
+    model_name: str
+    model_version: str
+    languages: frozenset[str]
+
+
+def _normalize_language(value: str | None) -> str | None:
+    if not value:
+        return None
+    code = value.strip().lower().replace("_", "-")
+    if not code:
+        return None
+    if code.startswith("zh"):
+        return "zh"
+    return code.split("-", 1)[0] or None
+
+
+def _load_vlm_routes() -> tuple[dict[str, VlmRoute], VlmRoute, dict[str, str]]:
+    """Build the language→route map from VLM_ROUTES or the legacy single URL.
+
+    VLM_ROUTES is a JSON object keyed by route name. Each entry needs url,
+    model_name, and model_version; model and languages are optional. Languages
+    not listed on any route use the default route (key \"default\", else the
+    first entry). When VLM_ROUTES is unset, the legacy VLM_URL / MODEL_* env
+    vars define a single default route.
+    """
+    raw = os.environ.get("VLM_ROUTES", "").strip()
+    routes: dict[str, VlmRoute] = {}
+    if raw:
+        try:
+            parsed = json.loads(raw)
+        except (ValueError, TypeError) as error:
+            raise RuntimeError("VLM_ROUTES must be valid JSON") from error
+        if not isinstance(parsed, dict) or not parsed:
+            raise RuntimeError("VLM_ROUTES must be a non-empty JSON object")
+        for key, entry in parsed.items():
+            if not isinstance(entry, dict):
+                raise RuntimeError(f"VLM_ROUTES.{key} must be an object")
+            url = str(entry.get("url") or "").strip().rstrip("/")
+            model_name = str(entry.get("model_name") or "").strip()
+            model_version = str(entry.get("model_version") or "").strip()
+            if not url or not model_name or not model_version:
+                raise RuntimeError(
+                    f"VLM_ROUTES.{key} needs url, model_name, and model_version"
+                )
+            model = str(entry.get("model") or "").strip() or None
+            languages = frozenset(
+                lang
+                for lang in (
+                    _normalize_language(str(item))
+                    for item in (entry.get("languages") or [])
+                )
+                if lang
+            )
+            routes[str(key)] = VlmRoute(
+                key=str(key),
+                url=url,
+                model=model,
+                model_name=model_name,
+                model_version=model_version,
+                languages=languages,
+            )
+    else:
+        if not MODEL_NAME or not MODEL_VERSION:
+            raise RuntimeError(
+                "MODEL_NAME and MODEL_VERSION must be set when VLM_ROUTES is unset"
+            )
+        routes["default"] = VlmRoute(
+            key="default",
+            url=VLM_URL,
+            model=VLM_MODEL or None,
+            model_name=MODEL_NAME,
+            model_version=MODEL_VERSION,
+            languages=frozenset(),
+        )
+
+    default = routes.get("default") or next(iter(routes.values()))
+    language_index: dict[str, str] = {}
+    for route in routes.values():
+        for language in route.languages:
+            language_index.setdefault(language, route.key)
+    return routes, default, language_index
+
+
+VLM_ROUTES, DEFAULT_VLM_ROUTE, VLM_LANGUAGE_INDEX = _load_vlm_routes()
+# Legacy aliases used by tests and readiness logging.
+MODEL_NAME = DEFAULT_VLM_ROUTE.model_name
+MODEL_VERSION = DEFAULT_VLM_ROUTE.model_version
+VLM_URL = DEFAULT_VLM_ROUTE.url
 
 
 def _load_pixel_budgets():
@@ -375,9 +470,17 @@ def _is_repetition_loop(text: str) -> bool:
 class _DirectVLMClient:
     """Small OpenAI-compatible chat client with discovery, retries and guards."""
 
-    def __init__(self, client: httpx.AsyncClient, model: str | None = None):
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        model: str | None = None,
+        base_url: str | None = None,
+        route_key: str = "default",
+    ):
         self.client = client
+        self.base_url = (base_url or VLM_URL).rstrip("/")
         self.model = model
+        self.route_key = route_key
         self._lock = asyncio.Lock()
 
     async def resolve_model(self) -> str:
@@ -388,7 +491,7 @@ class _DirectVLMClient:
                 return self.model
             for attempt in range(2):
                 try:
-                    resp = await self.client.get(f"{VLM_URL}/models")
+                    resp = await self.client.get(f"{self.base_url}/models")
                     resp.raise_for_status()
                     ids = [
                         m["id"] for m in resp.json().get("data", []) if m.get("id")
@@ -401,7 +504,9 @@ class _DirectVLMClient:
                     if attempt == 0:
                         await asyncio.sleep(_MODEL_RETRY_DELAY)
                         continue
-                    logger.exception("vlm model discovery failed")
+                    logger.exception(
+                        "vlm model discovery failed route=%s", self.route_key
+                    )
                     raise
 
     async def recognize(self, crop_b64: str, prompt_label: str):
@@ -434,7 +539,7 @@ class _DirectVLMClient:
             "extra_body": extra_body,
         }
         retries = 0
-        url = f"{VLM_URL}/chat/completions"
+        url = f"{self.base_url}/chat/completions"
         while True:
             try:
                 resp = await self.client.post(url, json=body)
@@ -444,7 +549,10 @@ class _DirectVLMClient:
                     continue
                 if resp.status_code >= 400:
                     logger.warning(
-                        "vlm_http_error status=%s label=%s", resp.status_code, prompt_label
+                        "vlm_http_error status=%s label=%s route=%s",
+                        resp.status_code,
+                        prompt_label,
+                        self.route_key,
                     )
                     return None
                 choices = (resp.json() or {}).get("choices") or []
@@ -454,18 +562,66 @@ class _DirectVLMClient:
                 text = (choice.get("message") or {}).get("content") or ""
                 finish_reason = choice.get("finish_reason")
                 if _is_repetition_loop(text):
-                    logger.warning("vlm_repetition_loop label=%s", prompt_label)
+                    logger.warning(
+                        "vlm_repetition_loop label=%s route=%s",
+                        prompt_label,
+                        self.route_key,
+                    )
                     return {"loop": True, "finish_reason": finish_reason}
                 return {"text": text, "finish_reason": finish_reason}
             except _CONNECT_ERRORS:
                 if retries < 1:
                     retries += 1
                     continue
-                logger.warning("vlm_connection_error label=%s", prompt_label)
+                logger.warning(
+                    "vlm_connection_error label=%s route=%s",
+                    prompt_label,
+                    self.route_key,
+                )
                 return None
             except Exception:
-                logger.exception("vlm_call_failed label=%s", prompt_label)
+                logger.exception(
+                    "vlm_call_failed label=%s route=%s", prompt_label, self.route_key
+                )
                 return None
+
+
+def _select_vlm_route(language: str | None) -> VlmRoute:
+    code = _normalize_language(language)
+    if code:
+        key = VLM_LANGUAGE_INDEX.get(code)
+        if key and key in VLM_ROUTES:
+            return VLM_ROUTES[key]
+    return DEFAULT_VLM_ROUTE
+
+
+def _vlm_clients(app: FastAPI) -> dict[str, _DirectVLMClient]:
+    clients = getattr(app.state, "vlm_clients", None)
+    if clients is None:
+        clients = {}
+        app.state.vlm_clients = clients
+    return clients
+
+
+def _client_for_route(app: FastAPI, route: VlmRoute) -> _DirectVLMClient:
+    clients = _vlm_clients(app)
+    client = clients.get(route.key)
+    if client is None or client.client is not app.state.httpx_client:
+        client = _DirectVLMClient(
+            app.state.httpx_client,
+            model=route.model,
+            base_url=route.url,
+            route_key=route.key,
+        )
+        clients[route.key] = client
+    return client
+
+
+def _ensure_vlm_clients(app: FastAPI) -> None:
+    for route in VLM_ROUTES.values():
+        _client_for_route(app, route)
+    # Keep a default alias for older tests that poke app.state.vlm_client.
+    app.state.vlm_client = _client_for_route(app, DEFAULT_VLM_ROUTE)
 
 
 @dataclass
@@ -508,8 +664,7 @@ def _ensure_runtime(app: FastAPI):
         app.state.structure_sem = asyncio.Semaphore(STRUCTURE_MAX_INFLIGHT)
     if not hasattr(app.state, "vlm_sem"):
         app.state.vlm_sem = asyncio.Semaphore(VLM_MAX_INFLIGHT)
-    if not hasattr(app.state, "vlm_client"):
-        app.state.vlm_client = _DirectVLMClient(app.state.httpx_client)
+    _ensure_vlm_clients(app)
 
 
 @asynccontextmanager
@@ -525,7 +680,7 @@ async def lifespan(app: FastAPI):
     )
     app.state.structure_sem = asyncio.Semaphore(STRUCTURE_MAX_INFLIGHT)
     app.state.vlm_sem = asyncio.Semaphore(VLM_MAX_INFLIGHT)
-    app.state.vlm_client = _DirectVLMClient(app.state.httpx_client)
+    _ensure_vlm_clients(app)
     try:
         yield
     finally:
@@ -550,8 +705,9 @@ class LayoutParsingRequest(BaseModel):
 async def model_identity_headers(request: Request, call_next):
     response = await call_next(request)
     if request.url.path == "/layout-parsing":
-        response.headers["X-Yarrow-Model-Name"] = MODEL_NAME
-        response.headers["X-Yarrow-Model-Version"] = MODEL_VERSION
+        route = getattr(request.state, "vlm_route", None) or DEFAULT_VLM_ROUTE
+        response.headers["X-Yarrow-Model-Name"] = route.model_name
+        response.headers["X-Yarrow-Model-Version"] = route.model_version
     return response
 
 
@@ -574,14 +730,24 @@ async def ready(request: Request):
             status_code=503,
             content={"status": "not_ready", "upstream": "structure"},
         )
-    try:
-        resp = await client.get(f"{VLM_URL}/models", timeout=5)
-        resp.raise_for_status()
-    except Exception:  # noqa: BLE001  # readiness maps any upstream failure to 503
-        logger.warning("readiness check failed for VLM upstream")
-        return JSONResponse(
-            status_code=503, content={"status": "not_ready", "upstream": "vlm"}
-        )
+    for route in VLM_ROUTES.values():
+        try:
+            resp = await client.get(f"{route.url}/models", timeout=5)
+            resp.raise_for_status()
+        except Exception:  # noqa: BLE001  # readiness maps any upstream failure to 503
+            logger.warning(
+                "readiness check failed for VLM upstream route=%s url=%s",
+                route.key,
+                route.url,
+            )
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "status": "not_ready",
+                    "upstream": "vlm",
+                    "route": route.key,
+                },
+            )
     return {"status": "ready"}
 
 
@@ -608,7 +774,7 @@ async def _structure_call(app: FastAPI, payload, headers, ctx):
         sem.release()
 
 
-async def _vlm_recognize_one(app, ctx, block, prompt_label, crop_b64):
+async def _vlm_recognize_one(app, ctx, block, prompt_label, crop_b64, vlm_client):
     queued = time.perf_counter()
     async with app.state.vlm_sem:
         ctx.vlm_queue_samples.append((time.perf_counter() - queued) * 1000)
@@ -616,7 +782,7 @@ async def _vlm_recognize_one(app, ctx, block, prompt_label, crop_b64):
         ctx.vlm_inflight_samples.append(ctx.vlm_active)
         start = time.perf_counter()
         try:
-            result = await app.state.vlm_client.recognize(crop_b64, prompt_label)
+            result = await vlm_client.recognize(crop_b64, prompt_label)
             return block, prompt_label, result
         finally:
             latency = (time.perf_counter() - start) * 1000
@@ -668,6 +834,9 @@ def _normalize_direct_table_content(text: str) -> str:
 async def _run_direct(req: LayoutParsingRequest, request: Request, ctx):
     app = request.app
     _ensure_runtime(app)
+    route = _select_vlm_route(request.headers.get("x-yarrow-language"))
+    request.state.vlm_route = route
+    vlm_client = _client_for_route(app, route)
     structure_only = _is_structure_only(
         request.headers.get("x-yarrow-structure-only")
     )
@@ -714,7 +883,7 @@ async def _run_direct(req: LayoutParsingRequest, request: Request, ctx):
 
     for block, prompt_label, crop_b64 in prepared:
         task = asyncio.create_task(
-            _vlm_recognize_one(app, ctx, block, prompt_label, crop_b64)
+            _vlm_recognize_one(app, ctx, block, prompt_label, crop_b64, vlm_client)
         )
         ctx.tasks.append(task)
 

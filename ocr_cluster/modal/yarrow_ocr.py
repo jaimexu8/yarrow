@@ -8,6 +8,7 @@ It scales to zero: an idle container shuts down after SCALEDOWN_WINDOW, and
 the next page waits for a cold start (SGLang and the ONNX models loading).
 """
 
+import json
 import os
 import subprocess
 import time
@@ -157,5 +158,22 @@ class OcrCluster:
                 "STRUCTURE_QUEUE_TIMEOUT": "120",
                 "GATEWAY_DEADLINE": "480",
                 "REQUEST_TIMEOUT": "300",
+                # Single-GPU Modal containers stay on the default route until a
+                # second VLM fits beside SGLang + ort-structure (US-87).
+                "VLM_ROUTES": json.dumps(
+                    {
+                        "default": {
+                            "url": f"http://127.0.0.1:{VLM_PORT}/v1",
+                            "model": "PaddleOCR-VL-0.9B",
+                            "model_name": os.environ.get(
+                                "MODEL_NAME", "PP-StructureV3+PaddleOCR-VL"
+                            ),
+                            "model_version": os.environ.get(
+                                "MODEL_VERSION", "3.2.0+vl-0.9b"
+                            ),
+                            "languages": ["en"],
+                        }
+                    }
+                ),
             },
         )

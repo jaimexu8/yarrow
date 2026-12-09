@@ -233,6 +233,9 @@ class DocumentParser:
         # Words extracted from a PDF's own text layer, in raster pixel
         # coordinates. Empty means the gateway recognizes the text itself.
         self.text_layer_words: list[Word] = []
+        # Detected document language (ISO 639-1). Sent to the gateway so it
+        # can pick the OCR route for that language.
+        self.language: str | None = None
 
         # PNG crops of the figure regions built by to_model_objects, by the
         # storage key their RegionImage points at. The caller uploads them.
@@ -343,11 +346,17 @@ class DocumentParser:
             self.manual_rotations[index] = degrees
 
     def process_page(
-        self, page_data: str, page_index: int, structure_only: bool = False
+        self,
+        page_data: str,
+        page_index: int,
+        structure_only: bool = False,
+        language: str | None = None,
     ) -> JsonDict:
         headers = {"Content-Type": "application/json"}
         if structure_only:
             headers["X-Yarrow-Structure-Only"] = "true"
+        if language:
+            headers["X-Yarrow-Language"] = language
         if settings.MODAL_KEY and settings.MODAL_SECRET:
             headers["Modal-Key"] = settings.MODAL_KEY
             headers["Modal-Secret"] = settings.MODAL_SECRET
@@ -383,16 +392,22 @@ class DocumentParser:
             logger.exception(f"Could not record page {page_number} as {event}")
 
     def _process_page_isolated(
-        self, page_index: int, page_data: str, structure_only: bool = False
+        self,
+        page_index: int,
+        page_data: str,
+        structure_only: bool = False,
+        language: str | None = None,
     ) -> JsonDict:
         page_number = page_index + 1
         self._emit_page_event(page_number, "started")
 
         try:
+            kwargs = {}
             if structure_only:
-                result = self.process_page(page_data, page_index, structure_only=True)
-            else:
-                result = self.process_page(page_data, page_index)
+                kwargs["structure_only"] = True
+            if language:
+                kwargs["language"] = language
+            result = self.process_page(page_data, page_index, **kwargs)
         except Exception as error:
             error_message = f"{type(error).__name__}: {error}"
             logger.error(f"Page {page_number} processing failed: ({error_message})")
@@ -1087,7 +1102,10 @@ class DocumentParser:
         # page_models on success, page_errors on failure. With embedded
         # words the gateway skips recognition and returns layout only.
         result = self._process_page_isolated(
-            page_index, page_data, structure_only=structure_only
+            page_index,
+            page_data,
+            structure_only=structure_only,
+            language=self.language,
         )
         if structure_only and result:
             self._merge_text_layer_words(result)

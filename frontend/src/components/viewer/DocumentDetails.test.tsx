@@ -105,15 +105,40 @@ describe('DocumentDetails model information', () => {
     expect(screen.getByText('1 page')).toBeDefined();
   });
 
-  it('shows Unknown when the model was never recorded', () => {
+  it('shows Not provided when the model was never recorded', () => {
     renderDetails({
       model_name: null,
       model_version: null,
       processed_at: null,
     });
 
-    expect(screen.getByText('Unknown')).toBeDefined();
-    expect(screen.getByText('Not recorded')).toBeDefined();
+    expect(screen.getByText('Not provided')).toBeDefined();
+    expect(screen.getAllByText('Not recorded').length).toBeGreaterThanOrEqual(
+      1
+    );
+  });
+
+  it('collapses unknown model sentinels to Not provided', () => {
+    renderDetails({
+      model_name: 'unknown',
+      model_version: 'unknown',
+      processed_at: null,
+    });
+
+    expect(screen.getByText('Not provided')).toBeDefined();
+    expect(screen.queryByText('unknown unknown')).toBeNull();
+  });
+
+  it('shows the detected document language', () => {
+    renderDetails({
+      model_name: NAME,
+      model_version: '3.2.0+vl-0.9b',
+      language: 'zh',
+      processed_at: '2026-11-04T15:02:20',
+    });
+
+    expect(screen.getByText('Language')).toBeDefined();
+    expect(screen.getByText('Chinese')).toBeDefined();
   });
 });
 
@@ -133,16 +158,22 @@ describe('ModelInfo', () => {
     expect(screen.getByTitle(`Model: ${NAME} 3.2.0+vl-0.9b`)).toBeDefined();
   });
 
-  it('shows Unknown for documents processed before models were recorded', () => {
+  it('shows Not provided for documents processed before models were recorded', () => {
     renderModelInfo({ model_name: null, model_version: null });
 
-    expect(screen.getByText('Model: Unknown')).toBeDefined();
+    expect(screen.getByText('Model: Not provided')).toBeDefined();
   });
 
-  it('shows Unknown when the model fields are missing', () => {
+  it('shows Not provided when the model fields are missing', () => {
     renderModelInfo({});
 
-    expect(screen.getByText('Model: Unknown')).toBeDefined();
+    expect(screen.getByText('Model: Not provided')).toBeDefined();
+  });
+
+  it('shows a single label when name and version are the same', () => {
+    renderModelInfo({ model_name: 'model-free', model_version: 'model-free' });
+
+    expect(screen.getByText('Model: model-free')).toBeDefined();
   });
 });
 
