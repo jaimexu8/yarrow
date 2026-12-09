@@ -424,7 +424,7 @@ export function ExtractedContentList() {
     <div
       data-viewer-scroll
       onScroll={onScroll}
-      className="h-full overflow-y-auto bg-white"
+      className="min-h-0 flex-1 overflow-y-auto bg-white"
     >
       <h2 className="sr-only">Extracted text</h2>
       {tree && tree.stats.region_count > 0 && <RegionFilterPills />}
