@@ -9,8 +9,18 @@ import { formatBytes } from '@/lib/storage';
 import { isLowConfidence } from '@/lib/viewer';
 import { useViewer } from './ViewerContext';
 
+function modelPart(value?: string | null): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'unknown') return null;
+  return trimmed;
+}
+
 function modelLabel(name?: string | null, version?: string | null): string {
-  return [name, version].filter(Boolean).join(' ') || 'Unknown';
+  const modelName = modelPart(name);
+  const modelVersion = modelPart(version);
+  if (!modelName && !modelVersion) return 'Not provided';
+  if (modelName && modelVersion && modelName === modelVersion) return modelName;
+  return [modelName, modelVersion].filter(Boolean).join(' ');
 }
 
 const LANGUAGE_NAMES = new Intl.DisplayNames(['en'], { type: 'language' });
