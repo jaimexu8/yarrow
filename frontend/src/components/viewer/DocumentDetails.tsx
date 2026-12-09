@@ -13,6 +13,17 @@ function modelLabel(name?: string | null, version?: string | null): string {
   return [name, version].filter(Boolean).join(' ') || 'Unknown';
 }
 
+const LANGUAGE_NAMES = new Intl.DisplayNames(['en'], { type: 'language' });
+
+function languageLabel(code?: string | null): string {
+  if (!code) return 'Not recorded';
+  try {
+    return LANGUAGE_NAMES.of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 export function ModelInfo({ className }: { className?: string }) {
   const { document } = useViewer();
   const label = modelLabel(document.model_name, document.model_version);
@@ -164,6 +175,10 @@ export function DocumentDetails() {
             <dt>Model</dt>
             <dd className="text-right text-slate-900 [overflow-wrap:anywhere]">
               {modelLabel(document.model_name, document.model_version)}
+            </dd>
+            <dt>Language</dt>
+            <dd className="text-right text-slate-900">
+              {languageLabel(document.language)}
             </dd>
             <dt>Processed</dt>
             <dd className="text-right text-slate-900">

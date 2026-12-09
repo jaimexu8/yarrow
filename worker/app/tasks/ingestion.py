@@ -44,6 +44,7 @@ from app.pipeline.document_parser import (
     PageEvent,
     page_error_code,
 )
+from app.pipeline.language import detect_language, detect_language_from_texts
 from app.pipeline.page_artifacts import apply_page_artifacts
 from app.pipeline.text_layer import (
     Word,
@@ -183,7 +184,7 @@ def _store_text_layers(
 
     A rejection or any failure leaves the page on the ML path. These files are
     an optimization, so a broken extractor or object store must not fail the
-    batch.
+    batch. Usable page text also feeds document language detection (US-87).
     """
     if not settings.TEXT_LAYER_ENABLED or skip_text_layer:
         return
@@ -195,6 +196,7 @@ def _store_text_layers(
     if kind is None or kind.extension != "pdf":
         return
 
+    layer_texts: list[str] = []
     for number in page_numbers:
         try:
             page_text = extract_page_text(file_data, number, password=password)
@@ -205,6 +207,13 @@ def _store_text_layers(
                     f"{decision.reason}"
                 )
                 continue
+            page_body = getattr(page_text, "text", None) or " ".join(
+                word.text
+                for word in getattr(page_text, "words", [])
+                if getattr(word, "text", None)
+            )
+            if page_body and page_body.strip():
+                layer_texts.append(page_body)
             payload = serialize_words(scale_words(page_text))
             key = _text_layer_key(document_id, number)
             get_storage().upload_file(
@@ -214,6 +223,50 @@ def _store_text_layers(
             logger.exception(
                 f"Could not store text layer for page {number} of job {job_id}"
             )
+
+    if layer_texts:
+        _maybe_set_document_language(document_id, detect_language_from_texts(layer_texts))
+
+
+def _maybe_set_document_language(document_id: UUID, language: str | None) -> bool:
+    """Persist language when the document does not already have one."""
+    if not language:
+        return False
+    with session_scope() as session:
+        document = session.get(Document, document_id, with_for_update=True)
+        if document is None or document.language:
+            return False
+        document.language = language
+        return True
+
+
+def _text_from_page_objects(objects: list) -> str:
+    parts = [
+        obj.text_content
+        for obj in objects
+        if isinstance(obj, RegionText) and obj.text_content
+    ]
+    return "\n".join(parts)
+
+
+def _enqueue_remaining_parse_pages(job_id: str) -> None:
+    """Enqueue parse_page for every still-queued job page."""
+    with session_scope() as session:
+        job = session.get(Job, UUID(job_id))
+        if job is None or job.status == "canceled":
+            return
+        numbers = list(
+            session.execute(
+                select(JobPage.page_number).where(
+                    JobPage.job_id == job.id, JobPage.status == "queued"
+                )
+            ).scalars()
+        )
+    for number in numbers:
+        try:
+            _enqueue_parse_page(job_id, number)
+        except Exception:
+            logger.exception(f"Could not enqueue parse_page for {job_id}:{number}")
 
 
 def _load_text_layer_words(
@@ -525,8 +578,13 @@ def _maybe_start_parsing(job_id: str) -> None:
     Set equality on the actual row page numbers, not a count or a hard-coded
     range, so a partial reprocess still fires with its own set of pages. The
     stage check under the row lock keeps a second caller from firing twice.
+
+    When the document language is already known (text layer), every page is
+    enqueued. Otherwise only the first page is probed so later pages can use
+    the OCR route for the detected language (US-87).
     """
     to_parse: list[int] = []
+    language: str | None = None
     try:
         with session_scope() as session:
             job = _lock_running_job(session, job_id)
@@ -541,12 +599,22 @@ def _maybe_start_parsing(job_id: str) -> None:
                 return
             if any(status != "queued" for _number, status in rows):
                 return
-            to_parse = [number for number, _status in rows]
+            to_parse = sorted(number for number, _status in rows)
+            document = session.get(Document, job.document_id)
+            language = document.language if document is not None else None
             job.current_stage = "parsing"
     except (JobCanceledError, JobDeletedError):
         return
 
-    for number in to_parse:
+    if not to_parse:
+        return
+
+    if language:
+        start_pages = to_parse
+    else:
+        start_pages = [to_parse[0]]
+
+    for number in start_pages:
         # A reprocess must not inherit a stale delivery count within the
         # counters' TTL.
         _clear_page_delivery(job_id, number)
@@ -929,6 +997,7 @@ def parse_page(self, job_id: str, page_no: int):
             .first()
         )
         document_id = document.id
+        document_language = document.language
         skip_text_layer = bool(job.skip_text_layer)
         manual_rotation = page.manual_rotation_deg if page is not None else None
         if page is not None and page.status in ("completed", "failed"):
@@ -970,6 +1039,7 @@ def parse_page(self, job_id: str, page_no: int):
     # override keeps auto-detection off.
     parser = DocumentParser()
     parser.text_layer_words = text_layer_words
+    parser.language = document_language
     parser.pages = [base64.b64encode(raster).decode()]
     if manual_rotation is not None:
         parser.manual_rotations = {0: manual_rotation}
@@ -984,6 +1054,8 @@ def parse_page(self, job_id: str, page_no: int):
                 exc=error, countdown=_retry_backoff(self.request.retries)
             ) from error
         _fail_page(job_id, page_no, page_error_code(error), str(error))
+        if document_language is None:
+            _enqueue_remaining_parse_pages(job_id)
         _bump_progress(job_id)
         return
 
@@ -997,6 +1069,8 @@ def parse_page(self, job_id: str, page_no: int):
                 exc=raw, countdown=_retry_backoff(self.request.retries)
             ) from raw
         _fail_page(job_id, page_no, error.code, error.message)
+        if document_language is None:
+            _enqueue_remaining_parse_pages(job_id)
         _bump_progress(job_id)
         return
 
@@ -1011,6 +1085,15 @@ def parse_page(self, job_id: str, page_no: int):
             logger.info(f"parse_page {job_id}:{page_no} rolled back ({pgcode})")
         else:
             raise
+    else:
+        if document_language is None:
+            page_text = _text_from_page_objects(objects)
+            if text_layer_words and not page_text:
+                page_text = " ".join(
+                    word.text for word in text_layer_words if word.text
+                )
+            _maybe_set_document_language(document_id, detect_language(page_text))
+            _enqueue_remaining_parse_pages(job_id)
 
     # 8. Progress (idempotent, counts both terminal states).
     _bump_progress(job_id)
@@ -1270,6 +1353,23 @@ def finalize_document(job_id: str):
             document.model_version = job.model_version
             document.pipeline_version = job.pipeline_version
             document.processed_at = _utcnow()
+
+        if not document.language:
+            texts = list(
+                session.execute(
+                    select(RegionText.text_content)
+                    .join(Region, Region.id == RegionText.region_id)
+                    .where(
+                        Region.page_id.in_(
+                            select(Page.id).where(Page.document_id == document.id)
+                        ),
+                        RegionText.text_content.is_not(None),
+                    )
+                ).scalars()
+            )
+            document.language = detect_language_from_texts(
+                [text for text in texts if text]
+            )
 
         _reconcile_job_pages(session, str(job.id))
         run_numbers = [jp.page_number for jp in job_pages]

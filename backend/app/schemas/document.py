@@ -109,6 +109,7 @@ class DocumentOut(BaseModel):
     tags: list[TagOut] = Field(default_factory=list)
     model_name: str | None = None
     model_version: str | None = None
+    language: str | None = None
     pipeline_version: str | None = None
     processed_at: datetime | None = None
 

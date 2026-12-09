@@ -10,7 +10,7 @@ import logging
 from types import SimpleNamespace
 
 import pytest
-from yarrow_db.models import Job, JobPage, Page, Warning
+from yarrow_db.models import Document, Job, JobPage, Page, Warning
 
 from app.pipeline.document_parser import DocumentParser
 from app.pipeline.text_layer import TextLayerDecision, Word
@@ -134,7 +134,7 @@ class TestPreparePages:
             assert page4.manual_rotation_deg == 90
             assert page4.status == "pending"
 
-    def test_all_batches_flip_gate_and_enqueue_every_queued_page(
+    def test_all_batches_flip_gate_and_probe_first_page(
         self, sessions, storage, gateway, enqueue, redis_stub, seed, monkeypatch
     ):
         _pin_batch_size(monkeypatch, 2)
@@ -153,9 +153,26 @@ class TestPreparePages:
             rows = session.query(JobPage).filter(JobPage.job_id == job.id).all()
             assert sorted(row.page_number for row in rows) == [1, 2, 3, 4]
             assert all(row.status == "queued" for row in rows)
-        assert sorted(_parse_enqueues(enqueue)) == [1, 2, 3, 4]
+        # Unknown language: only the first page is probed so later pages can
+        # use the detected OCR route (US-87).
+        assert _parse_enqueues(enqueue) == [1]
         assert all(queue == "ocr" for name, queue, _args in enqueue if name == PARSE)
         assert f"page_deliveries:{job.id}:1" not in redis_stub.store
+
+    def test_known_language_enqueues_every_queued_page(
+        self, sessions, storage, gateway, enqueue, redis_stub, seed, monkeypatch
+    ):
+        _pin_batch_size(monkeypatch, 2)
+        document, job = _preparing_job(sessions, seed, page_count=4)
+        with sessions() as session:
+            session.get(Document, document.id).language = "en"
+        gateway.configure(pages=4)
+        storage.store[document.storage_key] = b"file"
+
+        ingestion.prepare_pages(str(job.id), [1, 2])
+        ingestion.prepare_pages(str(job.id), [3, 4])
+
+        assert sorted(_parse_enqueues(enqueue)) == [1, 2, 3, 4]
 
     def test_duplicate_batch_cannot_flip_the_gate_early(
         self, sessions, storage, gateway, enqueue, redis_stub, seed, monkeypatch
@@ -179,7 +196,7 @@ class TestPreparePages:
         assert _parse_enqueues(enqueue) == []
 
         ingestion.prepare_pages(str(job.id), [3, 4])
-        assert sorted(_parse_enqueues(enqueue)) == [1, 2, 3, 4]
+        assert _parse_enqueues(enqueue) == [1]
 
     def test_gate_uses_set_equality_not_a_raw_count(
         self, sessions, storage, gateway, enqueue, redis_stub, seed
@@ -219,7 +236,7 @@ class TestPreparePages:
 
         with sessions() as session:
             assert session.get(Job, job.id).current_stage == "parsing"
-        assert _parse_enqueues(enqueue) == [1, 2, 3]
+        assert _parse_enqueues(enqueue) == [1]
 
     def test_prepare_pages_is_an_ocr_task(self):
         assert ingestion.prepare_pages.name == "app.tasks.ingestion.prepare_pages"

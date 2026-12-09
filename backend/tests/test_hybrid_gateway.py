@@ -105,8 +105,30 @@ def _models():
 def _mock_client(gw, handler, model="test-model"):
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     gw.app.state.httpx_client = client
+    gw.app.state.vlm_clients = {}
     gw.app.state.vlm_client = gw._DirectVLMClient(client, model=model)
     return client
+
+
+def _routes_env():
+    return json.dumps(
+        {
+            "default": {
+                "url": "http://vlm-default:8000/v1",
+                "model": "default-model",
+                "model_name": "PP-StructureV3+PaddleOCR-VL",
+                "model_version": "3.2.0+vl-0.9b",
+                "languages": ["en"],
+            },
+            "zh": {
+                "url": "http://vlm-zh:8000/v1",
+                "model": "zh-model",
+                "model_name": "PP-StructureV3+PaddleOCR-VL-zh",
+                "model_version": "3.2.0+vl-0.9b-zh",
+                "languages": ["zh", "ja", "ko"],
+            },
+        }
+    )
 
 
 def test_layout_parsing_reply_carries_model_headers(gateway):
@@ -323,6 +345,7 @@ async def test_vlm_semaphore_bounds_peak_inflight(gateway):
         return _chat()
 
     _mock_client(gateway, handler)
+    vlm_client = gateway.app.state.vlm_client
 
     results = await asyncio.gather(
         *[
@@ -332,6 +355,7 @@ async def test_vlm_semaphore_bounds_peak_inflight(gateway):
                 _block("text"),
                 "ocr",
                 "AAAA",
+                vlm_client,
             )
             for _ in range(8)
         ]
@@ -617,6 +641,86 @@ def test_ready_succeeds_and_fails_with_upstreams(gateway):
         response = client.get("/ready")
     assert response.status_code == 503
     assert response.json()["upstream"] == "structure"
+
+
+def test_language_header_routes_to_matching_vlm(monkeypatch):
+    monkeypatch.setenv("VLM_ROUTES", _routes_env())
+    gateway = _load_gateway()
+    hosts = []
+
+    def handler(request):
+        hosts.append(request.url.host)
+        path = request.url.path
+        if path.endswith("/models"):
+            return _models()
+        if path.endswith("/layout-parsing"):
+            return httpx.Response(
+                200, json=_structure_body([_block("text", "STRUCTURE TEXT")])
+            )
+        if path.endswith("/chat/completions"):
+            return _chat("VLM TEXT")
+        return httpx.Response(404)
+
+    with TestClient(gateway.app) as client:
+        _mock_client(gateway, handler, model=None)
+        response = client.post(
+            "/layout-parsing",
+            json={"file": _png(), "fileType": 1},
+            headers={"X-Yarrow-Language": "zh"},
+        )
+
+    assert response.status_code == 200
+    assert response.headers["X-Yarrow-Model-Name"] == "PP-StructureV3+PaddleOCR-VL-zh"
+    assert response.headers["X-Yarrow-Model-Version"] == "3.2.0+vl-0.9b-zh"
+    assert "vlm-zh" in hosts
+    assert "vlm-default" not in hosts
+
+
+def test_missing_language_uses_default_route(monkeypatch):
+    monkeypatch.setenv("VLM_ROUTES", _routes_env())
+    gateway = _load_gateway()
+    hosts = []
+
+    def handler(request):
+        hosts.append(request.url.host)
+        path = request.url.path
+        if path.endswith("/models"):
+            return _models()
+        if path.endswith("/layout-parsing"):
+            return httpx.Response(
+                200, json=_structure_body([_block("text", "STRUCTURE TEXT")])
+            )
+        if path.endswith("/chat/completions"):
+            return _chat("VLM TEXT")
+        return httpx.Response(404)
+
+    with TestClient(gateway.app) as client:
+        _mock_client(gateway, handler, model=None)
+        response = client.post("/layout-parsing", json={"file": _png(), "fileType": 1})
+
+    assert response.status_code == 200
+    assert response.headers["X-Yarrow-Model-Name"] == "PP-StructureV3+PaddleOCR-VL"
+    assert "vlm-default" in hosts
+    assert "vlm-zh" not in hosts
+
+
+def test_ready_checks_every_configured_vlm_route(monkeypatch):
+    monkeypatch.setenv("VLM_ROUTES", _routes_env())
+    gateway = _load_gateway()
+    hosts = []
+
+    def handler(request):
+        hosts.append(request.url.host)
+        if request.url.path.endswith("/models"):
+            return _models()
+        return httpx.Response(200, json={"status": "ok"})
+
+    with TestClient(gateway.app) as client:
+        _mock_client(gateway, handler)
+        assert client.get("/ready").status_code == 200
+
+    assert "vlm-default" in hosts
+    assert "vlm-zh" in hosts
 
 
 def test_simple_otsl_table_becomes_html(gateway):

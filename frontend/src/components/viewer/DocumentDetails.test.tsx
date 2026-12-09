@@ -113,7 +113,19 @@ describe('DocumentDetails model information', () => {
     });
 
     expect(screen.getByText('Unknown')).toBeDefined();
-    expect(screen.getByText('Not recorded')).toBeDefined();
+    expect(screen.getAllByText('Not recorded').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('shows the detected document language', () => {
+    renderDetails({
+      model_name: NAME,
+      model_version: '3.2.0+vl-0.9b',
+      language: 'zh',
+      processed_at: '2026-11-04T15:02:20',
+    });
+
+    expect(screen.getByText('Language')).toBeDefined();
+    expect(screen.getByText('Chinese')).toBeDefined();
   });
 });
 

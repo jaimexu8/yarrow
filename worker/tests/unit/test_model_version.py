@@ -22,12 +22,25 @@ def _respond(monkeypatch, headers):
 
 
 def test_parser_records_model_from_response_headers(monkeypatch):
-    _respond(monkeypatch, {"X-Yarrow-Model-Name": CURRENT.name, "X-Yarrow-Model-Version": CURRENT.version})
+    captured = {}
+
+    def capture(*args, **kwargs):
+        captured["headers"] = kwargs.get("headers") or {}
+        response = MagicMock()
+        response.headers = {
+            "X-Yarrow-Model-Name": CURRENT.name,
+            "X-Yarrow-Model-Version": CURRENT.version,
+        }
+        response.json.return_value = {"result": {}}
+        return response
+
+    monkeypatch.setattr("app.pipeline.document_parser.requests.post", capture)
     parser = DocumentParser()
 
-    parser.process_page("page", 2)
+    parser.process_page("page", 2, language="zh")
 
     assert parser.page_models == {2: CURRENT}
+    assert captured["headers"]["X-Yarrow-Language"] == "zh"
 
 
 def test_parser_falls_back_to_settings_when_headers_missing(monkeypatch):

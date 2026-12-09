@@ -59,6 +59,7 @@ export type DocumentSummary = {
   tags?: DocumentTag[];
   model_name?: string | null;
   model_version?: string | null;
+  language?: string | null;
   pipeline_version?: string | null;
   processed_at?: string | null;
 };
