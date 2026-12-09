@@ -41,6 +41,11 @@ it('posts a new announcement (US-108)', async () => {
   await waitFor(() => {
     expect(saveAnnouncement).toHaveBeenCalledWith('Hello');
   });
+  expect(
+    await screen.findByText(
+      'Announcement saved. It shows on the dashboard and in the document viewer.'
+    )
+  ).toBeTruthy();
 });
 
 it('removes the current announcement', async () => {

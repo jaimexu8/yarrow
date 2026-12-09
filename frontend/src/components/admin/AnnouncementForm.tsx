@@ -16,6 +16,7 @@ export function AnnouncementForm() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -40,10 +41,14 @@ export function AnnouncementForm() {
     event.preventDefault();
     setSaving(true);
     setError(null);
+    setSuccess(null);
     try {
       const saved = await saveAnnouncement(message);
       setMessage(saved.message);
       setHasCurrent(true);
+      setSuccess(
+        'Announcement saved. It shows on the dashboard and in the document viewer.'
+      );
     } catch (err) {
       setError(toApiError(err).message);
     } finally {
@@ -54,10 +59,12 @@ export function AnnouncementForm() {
   async function onRemove() {
     setSaving(true);
     setError(null);
+    setSuccess(null);
     try {
       await deleteAnnouncement();
       setMessage('');
       setHasCurrent(false);
+      setSuccess('Announcement removed.');
     } catch (err) {
       setError(toApiError(err).message);
     } finally {
@@ -69,9 +76,11 @@ export function AnnouncementForm() {
     <section className="space-y-3">
       <h2 className="text-lg font-semibold text-slate-900">Announcement</h2>
       <p className="text-sm text-slate-600">
-        Everyone sees this as a banner on their dashboard.
+        Everyone sees this as a banner on their dashboard and in the document
+        viewer.
       </p>
       {error && <Alert>{error}</Alert>}
+      {success && <Alert tone="success">{success}</Alert>}
       {loading ? (
         <p className="text-sm text-slate-500">Loading announcement</p>
       ) : (

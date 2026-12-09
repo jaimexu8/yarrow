@@ -22,6 +22,7 @@ it('shows the current announcement (US-108)', async () => {
     updated_at: null,
   });
   render(<AnnouncementBanner />);
+  expect(await screen.findByText('Announcement')).toBeTruthy();
   expect(await screen.findByText('Office closed Friday')).toBeTruthy();
 });
 
