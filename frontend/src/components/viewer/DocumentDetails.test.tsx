@@ -113,7 +113,9 @@ describe('DocumentDetails model information', () => {
     });
 
     expect(screen.getByText('Unknown')).toBeDefined();
-    expect(screen.getAllByText('Not recorded').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Not recorded').length).toBeGreaterThanOrEqual(
+      1
+    );
   });
 
   it('shows the detected document language', () => {
