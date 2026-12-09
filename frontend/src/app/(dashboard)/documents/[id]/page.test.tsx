@@ -62,7 +62,12 @@ vi.mock('@/lib/documentSearch', () => ({
   findInDocument: vi.fn().mockResolvedValue([]),
 }));
 
+vi.mock('@/lib/announcements', () => ({
+  getCurrentAnnouncement: vi.fn().mockResolvedValue(null),
+}));
+
 import DocumentViewerPage from './page';
+import { getCurrentAnnouncement } from '@/lib/announcements';
 import { getDocumentTree } from '@/lib/viewer';
 
 const { scrollElementInViewerPane } = vi.hoisted(() => ({
@@ -244,4 +249,17 @@ it('highlights no cell without ?cell=', async () => {
   for (const id of ['cell-head-1', 'cell-revenue', 'cell-amount']) {
     expect(cellElement(id).classList).not.toContain('ring-2');
   }
+});
+
+it('shows the site announcement on the viewer (US-108)', async () => {
+  vi.mocked(getCurrentAnnouncement).mockResolvedValue({
+    id: 'a1',
+    message: 'Office closed Friday',
+    author_id: 'admin-1',
+    author_name: 'Aagam',
+    created_at: '2026-01-01T00:00:00',
+    updated_at: null,
+  });
+  await openViewer('');
+  expect(await screen.findByText('Office closed Friday')).toBeTruthy();
 });

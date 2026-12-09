@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState, use } from 'react';
+import { AnnouncementBanner } from '@/components/announcements/AnnouncementBanner';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
@@ -188,6 +189,7 @@ function DocumentViewerLayout({ refresh }: { refresh: () => void }) {
           </>
         }
       />
+      <AnnouncementBanner className="mx-3 mt-2 shrink-0" />
       <ProcessingProgressBar />
       <ReprocessBar onReprocessed={refresh} />
       <div className="flex min-h-0 flex-1">
@@ -205,10 +207,10 @@ function DocumentViewerLayout({ refresh }: { refresh: () => void }) {
             />
           }
           extracted={
-            <>
+            <div className="flex h-full min-h-0 flex-col">
               <ExtractedContentList />
               <NotesPanel />
-            </>
+            </div>
           }
         />
       </div>
