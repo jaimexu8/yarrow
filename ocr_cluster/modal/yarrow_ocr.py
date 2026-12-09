@@ -22,7 +22,7 @@ SHARED = Path(__file__).resolve().parent.parent / "shared"
 SGLANG_IMAGE = "lmsysorg/sglang:v0.5.22-cu130-runtime@sha256:c3d99f078c329a5b2d0c0c02c4237cf8b0dcd1dc6f875a943ae163c1720854cb"
 
 GPU = "L4"
-SCALEDOWN_WINDOW = 5 * 60       # 5 minutes before the container shuts down
+SCALEDOWN_WINDOW = 20 * 60       # 20 minutes before the container shuts down
 MAX_CONTAINERS = 1              # maximum number of GPU containers
 MAX_INPUTS = 32                 # maximum pages that can be queued
 
