@@ -84,7 +84,7 @@ export function NotesPanel() {
   }
 
   return (
-    <section className="border-t border-slate-200 p-4">
+    <section className="max-h-[40%] shrink-0 overflow-y-auto border-t border-slate-200 bg-white p-4">
       <h2 className="text-sm font-semibold text-slate-900">Notes</h2>
       {error && (
         <Alert className="mt-2" tone="error">
