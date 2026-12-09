@@ -482,6 +482,8 @@ class TestQualityChecker:
         "scan_truncated.png": {"Image is truncated"},
         "scan_dark.png": {"Image is too dark"},
         "scan_bright.png": {"Image is too bright"},
+        "handwriting_letter.jpg": {"Page contains handwriting"},
+        "handwriting_mixed.jpg": {"Page contains handwriting"},
     }
     filenames: ClassVar[list[str]] = list(expected_warnings)
 
@@ -518,6 +520,51 @@ class TestQualityChecker:
             assert kinds == set(), (
                 f"{filename}: expected no warnings, got {sorted(kinds)}"
             )
+
+
+    def test_printed_scan_has_no_handwriting_warning(self, test_initializer):
+        """A printed-only scan is never flagged as handwritten."""
+
+        filename = "scan_normal.png"
+        filepath = os.path.join(TestQualityChecker.TEST_DOCS_DIR, filename)
+        (seeded_document,) = test_initializer.configure(
+            filenames=[filename], filepaths=[filepath]
+        )
+
+        _run_pipeline(job_id=seeded_document.job_id)
+
+        with session_scope() as session:
+            messages = session.scalars(
+                select(Warning.message)
+                .join(Page, Warning.page_id == Page.id)
+                .where(Page.document_id == seeded_document.document_id)
+            ).all()
+
+        assert "Page contains handwriting" not in messages
+
+    def test_only_handwritten_pages_are_flagged(self, test_initializer):
+        """Pages 2 and 4 of the mixed document are handwritten; 1 and 3 are printed."""
+
+        filename = "handwriting_multipage.pdf"
+        filepath = os.path.join(TestQualityChecker.TEST_DOCS_DIR, filename)
+        (seeded_document,) = test_initializer.configure(
+            filenames=[filename], filepaths=[filepath]
+        )
+
+        _run_pipeline(job_id=seeded_document.job_id)
+
+        with session_scope() as session:
+            flagged = session.scalars(
+                select(Page.page_number)
+                .join(Warning, Warning.page_id == Page.id)
+                .where(
+                    Page.document_id == seeded_document.document_id,
+                    Warning.message == "Page contains handwriting",
+                )
+                .order_by(Page.page_number)
+            ).all()
+
+        assert flagged == [2, 4]
 
 
 class TestRotationCorrection:

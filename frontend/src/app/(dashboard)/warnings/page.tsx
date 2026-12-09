@@ -71,8 +71,8 @@ function Warnings() {
           Warnings
         </h1>
         <p className="text-sm text-slate-600">
-          Pages whose scan quality may have affected extraction. Open one to
-          check it against the original.
+          Pages whose scan quality or handwriting may have affected extraction.
+          Open one to check it against the original.
         </p>
       </div>
 

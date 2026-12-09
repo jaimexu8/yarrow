@@ -32,6 +32,7 @@ it.each([
   ['Image is too dark', 'dark'],
   ['Image is too bright', 'bright'],
   ['Failed to decode image', 'unreadable'],
+  ['Page contains handwriting', 'handwriting'],
   ['Something new', 'other'],
   [null, 'other'],
 ])('reads %s as %s', (message, kind) => {
@@ -51,6 +52,13 @@ it('labels a rotation with its size', () => {
 it('labels the other kinds by name', () => {
   expect(warningLabel('Image is blurry')).toBe('Blurry');
   expect(warningLabel('Image is truncated')).toBe('Cut off');
+  expect(warningLabel('Page contains handwriting')).toBe('Handwriting');
+});
+
+it('explains that handwriting may lower extraction quality', () => {
+  expect(warningDetail('Page contains handwriting')).toBe(
+    'Handwritten text may be read less accurately.'
+  );
 });
 
 it('falls back to the message for an unknown warning', () => {
